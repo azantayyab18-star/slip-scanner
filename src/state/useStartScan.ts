@@ -1,5 +1,6 @@
 import { router } from 'expo-router';
 import { useCallback, useState } from 'react';
+import { AI_AVAILABLE, AI_BACKEND } from '@/config/app';
 import { pingAi } from '@/services/ai';
 import { isDocumentScannerAvailable, scanReceiptDocument } from '@/services/documentScanner';
 import { useApp } from '@/state/AppState';
@@ -17,7 +18,7 @@ export function useStartScan() {
     async (opts: { replace?: boolean } = {}) => {
       if (busy) return;
       // Free-tier hosts sleep when idle; wake the AI backend while the user is scanning.
-      if (settings.aiEnabled && settings.aiBackendUrl) void pingAi({ baseUrl: settings.aiBackendUrl, token: settings.aiToken });
+      if (settings.aiEnabled && AI_AVAILABLE) void pingAi(AI_BACKEND);
       const go = opts.replace ? router.replace : router.push;
       if (!isDocumentScannerAvailable()) {
         go('/scan');
@@ -33,7 +34,7 @@ export function useStartScan() {
         setBusy(false);
       }
     },
-    [busy, settings.aiEnabled, settings.aiBackendUrl, settings.aiToken],
+    [busy, settings.aiEnabled],
   );
   return { start, busy };
 }

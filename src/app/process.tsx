@@ -7,6 +7,7 @@ import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Icon, type IconName } from '@/components/ui/Icon';
+import { AI_AVAILABLE, AI_BACKEND } from '@/config/app';
 import { mergeAiResult } from '@/domain/aiMerge';
 import { isWeakExtraction, parseReceiptText } from '@/domain/parser/parseReceipt';
 import type { ReceiptDraft } from '@/domain/types';
@@ -34,7 +35,7 @@ export default function Process() {
   const [failure, setFailure] = useState<Failure | null>(null);
   const [aiNote, setAiNote] = useState<string | null>(null);
   const started = useRef(false);
-  const aiActive = settings.aiEnabled && !!settings.aiBackendUrl;
+  const aiActive = settings.aiEnabled && AI_AVAILABLE;
 
   const goReview = useCallback(
     (draft: ReceiptDraft) => {
@@ -62,11 +63,7 @@ export default function Process() {
       if (aiActive && isWeakExtraction(draft)) {
         setStep('ai');
         try {
-          const ai = await requestAiParse(
-            { baseUrl: settings.aiBackendUrl, token: settings.aiToken },
-            draft.rawText,
-            { currency: settings.currency, region: settings.region },
-          );
+          const ai = await requestAiParse(AI_BACKEND, draft.rawText, { currency: settings.currency, region: settings.region });
           draft = mergeAiResult(draft, ai).draft;
         } catch (e) {
           draft = { ...draft, notes: [...draft.notes, `AI assistance unavailable: ${(e as Error).message}`] };
@@ -146,7 +143,7 @@ export default function Process() {
                 </AppText>
               ) : null}
               <AppText variant="caption" tone="muted">
-                Text recognition runs on your device.{aiActive ? ' If needed, the recognised text (not the photo) is sent to your AI backend.' : ''}
+                Text recognition runs on your device.{aiActive ? ' If needed, the recognised text (not the photo) is sent to Receiptly AI.' : ''}
               </AppText>
             </View>
           </Card>

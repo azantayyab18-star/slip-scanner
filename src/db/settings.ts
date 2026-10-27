@@ -1,24 +1,19 @@
-import { APP_CONFIG, DEFAULT_AI_BACKEND, type SupportedCurrency, type SupportedRegion } from '../config/app';
+import { APP_CONFIG, type SupportedCurrency, type SupportedRegion } from '../config/app';
 import type { Db } from './schema';
 
 export interface AppSettings {
   currency: SupportedCurrency;
   region: SupportedRegion;
   onboardingComplete: boolean;
+  /** Whether unclear scans may use the built-in AI backend (see AI_BACKEND). */
   aiEnabled: boolean;
-  /** Base URL of the user's own AI backend (see server/README). Never an API key. */
-  aiBackendUrl: string;
-  /** Optional shared token for the user's own backend (not a Gemini key). */
-  aiToken: string;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
   currency: APP_CONFIG.defaultCurrency,
   region: APP_CONFIG.defaultRegion,
   onboardingComplete: false,
-  aiEnabled: !!DEFAULT_AI_BACKEND.url,
-  aiBackendUrl: DEFAULT_AI_BACKEND.url,
-  aiToken: DEFAULT_AI_BACKEND.token,
+  aiEnabled: true,
 };
 
 export async function loadSettings(db: Db): Promise<AppSettings> {

@@ -8,12 +8,12 @@ export interface AiConfig {
 export class AiError extends Error {}
 
 /**
- * Calls the user's own Receiptly AI backend (server/index.mjs), which holds the
+ * Calls the Receiptly AI backend (server/index.mjs), which holds the
  * Gemini API key. Only the OCR text is sent, never the image.
  */
 export async function requestAiParse(cfg: AiConfig, text: string, ctx: { currency: string; region: string }): Promise<AiReceipt> {
   const base = cfg.baseUrl.trim().replace(/\/+$/, '');
-  if (!/^https?:\/\//i.test(base)) throw new AiError('Set a valid AI backend URL in Settings.');
+  if (!/^https?:\/\//i.test(base)) throw new AiError('AI assistance is not available in this build.');
   const controller = new AbortController();
   // Generous enough to cover a free-tier backend waking from sleep.
   const timer = setTimeout(() => controller.abort(), 45000);
@@ -34,7 +34,7 @@ export async function requestAiParse(cfg: AiConfig, text: string, ctx: { currenc
   } catch (e) {
     if (e instanceof AiError) throw e;
     if ((e as Error)?.name === 'AbortError') throw new AiError('AI service timed out.');
-    throw new AiError('Could not reach the AI service. Check your connection and backend URL.');
+    throw new AiError('Could not reach the AI service. Check your internet connection.');
   } finally {
     clearTimeout(timer);
   }

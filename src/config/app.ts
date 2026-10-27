@@ -11,13 +11,15 @@ export const APP_CONFIG = {
 } as const;
 
 /**
- * Built-in AI backend for production builds (set in eas.json). Users can still
- * override it in Settings. The token only gates the backend; it is not a Gemini key.
+ * The app's AI backend, baked in at build time (EAS environment variables, or
+ * .env.local in development). Users never configure it. The token only gates
+ * the backend; it is not a Gemini key.
  */
-export const DEFAULT_AI_BACKEND = {
-  url: process.env.EXPO_PUBLIC_AI_BACKEND_URL ?? '',
+export const AI_BACKEND = {
+  baseUrl: process.env.EXPO_PUBLIC_AI_BACKEND_URL ?? '',
   token: process.env.EXPO_PUBLIC_AI_TOKEN ?? '',
 };
+export const AI_AVAILABLE = /^https?:\/\//i.test(AI_BACKEND.baseUrl);
 
 export type SupportedCurrency = 'EUR' | 'GBP' | 'USD';
 export type SupportedRegion = 'IE' | 'GB' | 'OTHER';
