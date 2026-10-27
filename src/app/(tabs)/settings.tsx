@@ -60,7 +60,7 @@ export default function Settings() {
 
   return (
     <Screen keyboard>
-      <Header title="Settings" />
+      <Header title="Settings" back />
 
       <SectionTitle title="Preferences" />
       <Card>

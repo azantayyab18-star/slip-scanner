@@ -52,7 +52,7 @@ export default function Reports() {
 
   return (
     <Screen>
-      <Header title="Reports" subtitle={`Amounts in ${cur}`} />
+      <Header title="Reports" subtitle={`Amounts in ${cur}`} back />
       {!view || !data?.length ? (
         <Card>
           <EmptyState

@@ -67,11 +67,25 @@
       "expo-asset",
       [
         "expo-navigation-bar",
-        { "hidden": true, "enforceContrast": false, "style": "dark" }
+        {
+          "hidden": true,
+          "enforceContrast": false,
+          "style": "dark"
+        }
       ],
       [
         "react-native-document-scanner-plugin",
-        { "cameraPermission": "Allow $(PRODUCT_NAME) to use the camera to scan your receipts." }
+        {
+          "cameraPermission": "Allow $(PRODUCT_NAME) to use the camera to scan your receipts."
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "extraProguardRules": "# Native modules looked up by name/reflection at runtime; R8 must not strip or rename them.\n-keep class com.rnmlkit.** { *; }\n-keep class com.documentscanner.** { *; }\n-keep class com.google.mlkit.** { *; }\n-keep class com.google.android.gms.internal.mlkit_** { *; }\n-keep class com.google.android.gms.mlkit.** { *; }\n-keep class com.google.android.gms.vision.** { *; }\n-dontwarn com.google.mlkit.**"
+          }
+        }
       ]
     ],
     "experiments": {

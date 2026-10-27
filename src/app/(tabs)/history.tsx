@@ -77,7 +77,7 @@ export default function History() {
   return (
     <SafeAreaView style={styles.root} edges={['top']}>
       <View style={styles.top}>
-        <Header title="Receipts" subtitle={data ? `${data.length} ${filtered ? 'matching' : 'saved'}` : undefined} />
+        <Header title="Receipts" subtitle={data ? `${data.length} ${filtered ? 'matching' : 'saved'}` : undefined} back />
         <SearchBar value={query} onChangeText={setQuery} placeholder="Search merchant, item or note" />
         <ChipRow options={FILTERS} value={filter} onChange={setFilter} />
         {filter === 'custom' ? (

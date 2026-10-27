@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppText } from '@/components/ui/AppText';
-import { Button } from '@/components/ui/Button';
+import { Button, IconButton } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Icon, type IconName } from '@/components/ui/Icon';
 import { AI_AVAILABLE, AI_BACKEND } from '@/config/app';
@@ -88,6 +88,9 @@ export default function Process() {
 
   return (
     <SafeAreaView style={styles.root} edges={['top', 'bottom']}>
+      <View style={styles.topBar}>
+        <IconButton icon="chevron-back" label="Go back" onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} />
+      </View>
       <View style={styles.imageWrap}>
         {uri ? <Image source={{ uri }} style={StyleSheet.absoluteFill} contentFit="contain" accessibilityLabel="Scanned receipt" /> : null}
         <View style={styles.imageShade} />
@@ -155,7 +158,8 @@ export default function Process() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
-  imageWrap: { flex: 1, margin: spacing.lg, borderRadius: radius.xl, overflow: 'hidden', backgroundColor: colors.surfaceSunken },
+  topBar: { paddingHorizontal: spacing.sm },
+  imageWrap: { flex: 1, marginHorizontal: spacing.lg, marginBottom: spacing.lg, borderRadius: radius.xl, overflow: 'hidden', backgroundColor: colors.surfaceSunken },
   imageShade: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(250,248,244,0.25)' },
   panel: { paddingHorizontal: spacing.lg, paddingBottom: spacing.lg },
   failIcon: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.warningSoft, alignItems: 'center', justifyContent: 'center' },
