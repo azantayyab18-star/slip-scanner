@@ -1,0 +1,141 @@
+/**
+ * Runs the real SQL of the data layer against Node's built-in SQLite
+ * (node:sqlite), through the same interface expo-sqlite provides on device.
+ */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import type { Receipt } from '../../domain/types';
+import { nodeDb } from '../../test/nodeDb';
+import { deleteAllReceipts, deleteReceipt, getReceipt, insertReceipt, listReceipts, updateReceipt, type ReceiptInput } from '../receipts';
+import { migrate } from '../schema';
+import { loadSettings, saveSetting } from '../settings';
+
+const sample = (p: Partial<ReceiptInput> = {}): ReceiptInput => ({
+  merchant: 'Freshway Market',
+  date: '2026-03-14',
+  currency: 'EUR',
+  items: [
+    { description: 'Milk', quantity: null, unitPrice: null, amount: 229, vatCode: 'C' },
+    { description: 'Wine', quantity: 1, unitPrice: 999, amount: 999, vatCode: 'A' },
+  ],
+  subtotal: null, discount: null,
+  vat: 187,
+  total: 1228,
+  vatStatus: 'printed',
+  vatTreatment: 'mixed',
+  vatLines: [{ code: 'A', rateBp: 2300, net: 812, vat: 187, gross: 999, source: 'printed' }],
+  rawText: 'FRESHWAY MARKET',
+  source: 'ocr',
+  imageUri: 'file:///receipts/a.jpg',
+  note: null,
+  ...p,
+});
+
+describe('receipt repository', () => {
+  let db: ReturnType<typeof nodeDb>;
+  beforeEach(async () => {
+    db = nodeDb();
+    await migrate(db);
+  });
+  afterEach(() => db.close());
+
+  test('insert and read back, including items and VAT lines', async () => {
+    const id = await insertReceipt(db, sample());
+    const r = (await getReceipt(db, id)) as Receipt;
+    expect(r).toMatchObject({ merchant: 'Freshway Market', total: 1228, vat: 187, vatStatus: 'printed', currency: 'EUR' });
+    expect(r.items.map((i) => i.description)).toEqual(['Milk', 'Wine']);
+    expect(r.vatLines[0]).toEqual({ code: 'A', rateBp: 2300, net: 812, vat: 187, gross: 999, source: 'printed' });
+  });
+
+  test('null VAT stays null (unknown is not zero)', async () => {
+    const id = await insertReceipt(db, sample({ vat: null, vatStatus: 'not_identified', vatLines: [] }));
+    const r = await getReceipt(db, id);
+    expect(r?.vat).toBeNull();
+    expect(r?.vatStatus).toBe('not_identified');
+  });
+
+  test('search by merchant and item, filter by date', async () => {
+    await insertReceipt(db, sample({ merchant: 'Tesco', date: '2026-01-05' }));
+    await insertReceipt(db, sample({ merchant: 'Lidl', date: '2026-02-05', items: [{ description: 'Coffee 100%', quantity: null, unitPrice: null, amount: 1228, vatCode: null }] }));
+    expect((await listReceipts(db, { search: 'tes' })).map((r) => r.merchant)).toEqual(['Tesco']);
+    expect((await listReceipts(db, { search: 'coffee' })).map((r) => r.merchant)).toEqual(['Lidl']);
+    expect(await listReceipts(db, { search: '_' })).toHaveLength(0); // LIKE wildcards are matched literally
+    expect((await listReceipts(db, { search: '100%' })).map((r) => r.merchant)).toEqual(['Lidl']);
+    expect((await listReceipts(db, { from: '2026-02-01', to: '2026-02-28' })).map((r) => r.merchant)).toEqual(['Lidl']);
+    const all = await listReceipts(db);
+    expect(all.map((r) => r.merchant)).toEqual(['Lidl', 'Tesco']);
+    expect(all[0].itemCount).toBe(1);
+  });
+
+  test('update replaces children', async () => {
+    const id = await insertReceipt(db, sample());
+    await updateReceipt(db, id, sample({ merchant: 'Edited', items: [], vatLines: [], vat: null, vatStatus: 'not_identified' }));
+    const r = await getReceipt(db, id);
+    expect(r?.merchant).toBe('Edited');
+    expect(r?.items).toEqual([]);
+    expect(r?.vatLines).toEqual([]);
+    await expect(updateReceipt(db, 'missing', sample())).rejects.toThrow('Receipt not found');
+  });
+
+  test('delete removes the receipt and its children', async () => {
+    const id = await insertReceipt(db, sample());
+    expect(await deleteReceipt(db, id)).toEqual({ imageUri: 'file:///receipts/a.jpg' });
+    expect(await getReceipt(db, id)).toBeNull();
+    const orphans = await db.getFirstAsync<{ n: number }>('SELECT COUNT(*) AS n FROM receipt_items', []);
+    expect(orphans?.n).toBe(0);
+    expect(await deleteReceipt(db, id)).toBeNull();
+  });
+
+  test('delete all', async () => {
+    await insertReceipt(db, sample());
+    await insertReceipt(db, sample());
+    await deleteAllReceipts(db);
+    expect(await listReceipts(db)).toEqual([]);
+  });
+
+  test('settings persist with defaults', async () => {
+    expect((await loadSettings(db)).currency).toBe('EUR');
+    await saveSetting(db, 'currency', 'GBP');
+    await saveSetting(db, 'onboardingComplete', true);
+    const s = await loadSettings(db);
+    expect(s.currency).toBe('GBP');
+    expect(s.onboardingComplete).toBe(true);
+  });
+
+  test('data survives reopening the database file', async () => {
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'receiptly-')), 'test.db');
+    const a = nodeDb(file);
+    await migrate(a);
+    const id = await insertReceipt(a, sample());
+    a.close();
+    const b = nodeDb(file);
+    await migrate(b); // idempotent
+    expect((await getReceipt(b, id))?.merchant).toBe('Freshway Market');
+    b.close();
+    fs.rmSync(path.dirname(file), { recursive: true, force: true });
+  });
+});
+
+describe('migrations', () => {
+  test('upgrading a version-1 database keeps receipts and adds the discount column', async () => {
+    const old = nodeDb();
+    // Recreate the original v1 schema with one receipt in it.
+    old.raw.exec(`CREATE TABLE receipts (id TEXT PRIMARY KEY NOT NULL, merchant TEXT, purchase_date TEXT, currency TEXT NOT NULL,
+      subtotal_minor INTEGER, vat_minor INTEGER, total_minor INTEGER NOT NULL, vat_status TEXT NOT NULL,
+      vat_treatment TEXT NOT NULL DEFAULT 'unknown', image_uri TEXT, raw_text TEXT NOT NULL DEFAULT '', source TEXT NOT NULL,
+      note TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+      INSERT INTO receipts VALUES ('r1','Lidl','2010-10-23','EUR',NULL,108,1536,'printed','mixed',NULL,'','ocr',NULL,'2026-10-24T00:00:00Z','2026-10-24T00:00:00Z');
+      CREATE TABLE receipt_items (id INTEGER PRIMARY KEY AUTOINCREMENT, receipt_id TEXT NOT NULL, position INTEGER NOT NULL,
+        description TEXT NOT NULL, quantity REAL, unit_price_minor INTEGER, amount_minor INTEGER NOT NULL, vat_code TEXT);
+      CREATE TABLE vat_lines (id INTEGER PRIMARY KEY AUTOINCREMENT, receipt_id TEXT NOT NULL, position INTEGER NOT NULL, code TEXT,
+        rate_bp INTEGER, net_minor INTEGER, vat_minor INTEGER, gross_minor INTEGER, source TEXT NOT NULL);
+      PRAGMA user_version = 1;`);
+    await migrate(old);
+    const r = await getReceipt(old, 'r1');
+    expect(r).toMatchObject({ merchant: 'Lidl', total: 1536, vat: 108, discount: null });
+    const v = await old.getFirstAsync<{ user_version: number }>('PRAGMA user_version', []);
+    expect(v?.user_version).toBe(2);
+    old.close();
+  });
+});

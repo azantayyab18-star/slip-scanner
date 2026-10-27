@@ -1,0 +1,548 @@
+import { Image } from 'expo-image';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useEffect, useMemo, useState } from 'react';
+import { Alert, Pressable, StyleSheet, View } from 'react-native';
+import { VAT_STATUS_META, VAT_TREATMENT_LABEL } from '@/components/receipt/VatBadge';
+import { AppText } from '@/components/ui/AppText';
+import { Button, IconButton } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
+import { Chip, Field } from '@/components/ui/Controls';
+import { ErrorState, LoadingState, Notice } from '@/components/ui/Feedback';
+import { Icon } from '@/components/ui/Icon';
+import { Header, Screen, SectionTitle } from '@/components/ui/Screen';
+import { CURRENCIES, CURRENT_VAT_RATES_BP } from '@/config/app';
+import { getReceipt, insertReceipt, newId, updateReceipt, type ReceiptInput } from '@/db/receipts';
+import { formatRate, parseUserAmount, toInputString, vatFromGross } from '@/domain/money';
+import { isValidIsoDate, todayIso } from '@/domain/parser/dates';
+import type { FieldConfidence, ReceiptDraft, ReceiptItem, VatLine, VatStatus, VatTreatment } from '@/domain/types';
+import { hasBlockingIssues, validateReceipt } from '@/domain/validate';
+import { persistReceiptImage } from '@/services/images';
+import { useApp, useMoney } from '@/state/AppState';
+import { dropDraft, getDraft } from '@/state/drafts';
+import { useStartScan } from '@/state/useStartScan';
+import { colors, radius, spacing } from '@/theme/tokens';
+
+interface ItemForm {
+  key: string;
+  description: string;
+  amount: string;
+  /** Parsed attributes kept through edits (unit price dropped if the amount changes). */
+  orig?: ReceiptItem;
+}
+
+interface Form {
+  merchant: string;
+  date: string;
+  currency: string;
+  subtotal: string;
+  discount: string;
+  vat: string;
+  total: string;
+  vatStatus: VatStatus;
+  vatTreatment: VatTreatment;
+  vatLines: VatLine[];
+  items: ItemForm[];
+  note: string;
+}
+
+let keySeq = 0;
+const nextKey = () => `i${keySeq++}`;
+
+function toForm(d: Pick<ReceiptDraft, 'merchant' | 'date' | 'currency' | 'subtotal' | 'discount' | 'vat' | 'total' | 'vatStatus' | 'vatTreatment' | 'vatLines' | 'items'>, note: string | null): Form {
+  return {
+    merchant: d.merchant ?? '',
+    date: d.date ?? '',
+    currency: d.currency,
+    subtotal: toInputString(d.subtotal),
+    discount: toInputString(d.discount),
+    vat: toInputString(d.vat),
+    total: toInputString(d.total),
+    vatStatus: d.vatStatus,
+    vatTreatment: d.vatTreatment,
+    vatLines: d.vatLines,
+    items: d.items.map((i) => ({ key: nextKey(), description: i.description, amount: toInputString(i.amount), orig: i })),
+    note: note ?? '',
+  };
+}
+
+const CONFIDENCE_LABEL: Record<FieldConfidence, string | undefined> = {
+  high: undefined,
+  medium: 'Please check',
+  low: 'Low confidence. Please check',
+  none: undefined,
+};
+
+export default function Review() {
+  const { draftId, receiptId } = useLocalSearchParams<{ draftId?: string; receiptId?: string }>();
+  const { db, settings, notifyDataChanged } = useApp();
+  const { start: startScan } = useStartScan();
+  const money = useMoney();
+  const pending = useMemo(() => getDraft(draftId), [draftId]);
+  const isEdit = !!receiptId;
+
+  const [form, setForm] = useState<Form | null>(pending ? toForm(pending.draft, null) : null);
+  const [imageUri, setImageUri] = useState<string | null>(pending?.imageUri ?? null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [showRaw, setShowRaw] = useState(false);
+  const [original, setOriginal] = useState<{ rawText: string; source: ReceiptDraft['source'] }>({
+    rawText: pending?.draft.rawText ?? '',
+    source: pending?.draft.source ?? 'manual',
+  });
+
+  useEffect(() => {
+    if (!isEdit || !receiptId) return;
+    getReceipt(db, receiptId)
+      .then((r) => {
+        if (!r) return setLoadError('This receipt no longer exists.');
+        setOriginal({ rawText: r.rawText, source: r.source });
+        setImageUri(r.imageUri);
+        setForm(toForm(r, r.note));
+      })
+      .catch((e: Error) => setLoadError(e.message));
+  }, [db, isEdit, receiptId]);
+
+  const parsed = useMemo(() => {
+    if (!form) return null;
+    const items: ReceiptItem[] = [];
+    for (const i of form.items) {
+      const amount = parseUserAmount(i.amount);
+      const description = i.description.trim();
+      if (amount === null || !description) continue;
+      const same = i.orig?.amount === amount;
+      items.push({
+        description,
+        amount,
+        quantity: i.orig?.quantity ?? null,
+        unitPrice: same ? (i.orig?.unitPrice ?? null) : null,
+        vatCode: i.orig?.vatCode ?? null,
+      });
+    }
+    return {
+      merchant: form.merchant.trim() || null,
+      date: form.date.trim() || null,
+      currency: form.currency,
+      subtotal: parseUserAmount(form.subtotal),
+      discount: parseUserAmount(form.discount),
+      vat: parseUserAmount(form.vat),
+      total: parseUserAmount(form.total),
+      vatStatus: form.vatStatus,
+      vatTreatment: form.vatTreatment,
+      vatLines: form.vatLines,
+      items,
+    };
+  }, [form]);
+
+  const fieldErrors = useMemo(() => {
+    if (!form) return {};
+    const bad = (s: string) => s.trim() !== '' && parseUserAmount(s) === null;
+    return {
+      subtotal: bad(form.subtotal) ? 'Enter an amount like 12.50' : null,
+      discount: bad(form.discount) ? 'Enter an amount like 1.50' : null,
+      vat: bad(form.vat) ? 'Enter an amount like 2.30' : null,
+      total: bad(form.total) ? 'Enter an amount like 15.00' : null,
+      date: form.date.trim() && !isValidIsoDate(form.date.trim()) ? 'Use the format YYYY-MM-DD' : null,
+    };
+  }, [form]);
+
+  const issues = useMemo(() => (parsed ? validateReceipt(parsed, { region: settings.region }) : []), [parsed, settings.region]);
+
+  if (loadError) return <Screen><Header title="Review receipt" back /><ErrorState message={loadError} /></Screen>;
+  if (!form || !parsed) {
+    if (!isEdit && !pending) {
+      return (
+        <Screen>
+          <Header title="Review receipt" back />
+          <ErrorState message="This scan is no longer available. Please scan the receipt again." onRetry={() => startScan({ replace: true })} />
+        </Screen>
+      );
+    }
+    return <LoadingState />;
+  }
+
+  const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm((f) => (f ? { ...f, [key]: value } : f));
+
+  const onVatChange = (text: string) => {
+    setForm((f) => {
+      if (!f) return f;
+      let status = f.vatStatus;
+      // A VAT figure typed by the user is read off the receipt; clearing it means unknown.
+      if (text.trim() === '') status = 'not_identified';
+      else if (status === 'not_identified') status = 'printed';
+      return { ...f, vat: text, vatStatus: status, vatTreatment: status === 'not_identified' ? 'unknown' : f.vatTreatment };
+    });
+  };
+
+  const setStatus = (s: VatStatus) => {
+    setForm((f) => {
+      if (!f) return f;
+      if (s === 'not_identified') return { ...f, vatStatus: s, vat: '', vatTreatment: 'unknown', vatLines: [] };
+      return { ...f, vatStatus: s };
+    });
+  };
+
+  const estimate = (rateBp: number) => {
+    const total = parseUserAmount(form.total);
+    if (total === null) {
+      Alert.alert('Enter the total first', 'VAT can only be estimated from a known total.');
+      return;
+    }
+    const v = vatFromGross(total, rateBp);
+    setForm((f) =>
+      f
+        ? {
+            ...f,
+            vat: toInputString(v),
+            vatStatus: 'estimated',
+            vatTreatment: rateBp === 0 ? 'zero_rated' : 'standard',
+            vatLines: [{ code: null, rateBp, net: total - v, vat: v, gross: total, source: 'estimated' }],
+          }
+        : f,
+    );
+  };
+
+  const canSave = !hasBlockingIssues(issues) && !Object.values(fieldErrors).some(Boolean) && !saving;
+
+  const save = async () => {
+    if (!canSave || parsed.total === null) return;
+    setSaving(true);
+    try {
+      const input: ReceiptInput = {
+        ...parsed,
+        total: parsed.total,
+        vat: parsed.vatStatus === 'not_identified' ? null : parsed.vat,
+        rawText: original.rawText,
+        source: isEdit ? original.source : pending?.draft.source ?? 'manual',
+        imageUri,
+        note: form.note.trim() || null,
+      };
+      if (isEdit && receiptId) {
+        await updateReceipt(db, receiptId, input);
+        notifyDataChanged();
+        router.back();
+      } else {
+        const id = newId();
+        const stored = imageUri ? persistReceiptImage(imageUri, id) : null;
+        await insertReceipt(db, { ...input, imageUri: stored }, id);
+        dropDraft(draftId);
+        notifyDataChanged();
+        router.dismissTo('/');
+        router.push({ pathname: '/receipt/[id]', params: { id } });
+      }
+    } catch (e) {
+      Alert.alert('Could not save', (e as Error).message || 'Please try again.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const discard = () => {
+    if (isEdit) return router.back();
+    Alert.alert('Discard this receipt?', 'The scan will not be saved.', [
+      { text: 'Keep editing', style: 'cancel' },
+      {
+        text: 'Discard',
+        style: 'destructive',
+        onPress: () => {
+          dropDraft(draftId);
+          router.dismissTo('/');
+        },
+      },
+    ]);
+  };
+
+  const conf = pending?.draft.confidence;
+  const notes = pending?.draft.notes ?? [];
+  const errors = issues.filter((i) => i.severity === 'error');
+  const warnings = issues.filter((i) => i.severity === 'warning');
+  const infos = issues.filter((i) => i.severity === 'info');
+  const meta = VAT_STATUS_META[form.vatStatus];
+  const treatment = VAT_TREATMENT_LABEL[form.vatTreatment];
+  const symbol = CURRENCIES.find((c) => c.code === form.currency)?.symbol ?? form.currency;
+  const rates = CURRENT_VAT_RATES_BP[settings.region];
+
+  return (
+    <Screen
+      keyboard
+      footer={
+        <View style={{ flexDirection: 'row', gap: spacing.sm }}>
+          <Button label={isEdit ? 'Cancel' : 'Discard'} variant="secondary" onPress={discard} />
+          <Button
+            label={isEdit ? 'Save changes' : 'Confirm & save'}
+            icon="checkmark"
+            style={{ flex: 1 }}
+            loading={saving}
+            disabled={!canSave}
+            onPress={save}
+            accessibilityHint={canSave ? undefined : 'Fix the highlighted problems first'}
+          />
+        </View>
+      }
+    >
+      <Header
+        title={isEdit ? 'Edit receipt' : 'Review receipt'}
+        subtitle={isEdit ? undefined : 'Check the details we found'}
+        back
+      />
+
+      {imageUri ? (
+        <Card padded={false} style={{ overflow: 'hidden' }}>
+          <Image source={{ uri: imageUri }} style={{ height: 260, backgroundColor: colors.surfaceSunken }} contentFit="contain" accessibilityLabel="Scanned receipt" />
+        </Card>
+      ) : null}
+
+      {errors.length ? (
+        <Notice tone="danger" title="Needs attention">
+          {errors.map((e) => e.message).join('\n')}
+        </Notice>
+      ) : null}
+      {warnings.length ? (
+        <Notice tone="warning" title="Totals do not fully reconcile">
+          {warnings.map((e) => e.message).join('\n')}
+        </Notice>
+      ) : null}
+      {!isEdit && notes.length ? <Notice tone="info">{notes.join('\n')}</Notice> : null}
+
+      <SectionTitle title="Details" />
+      <Card>
+        <View style={{ gap: spacing.lg }}>
+          <Field
+            label="Merchant"
+            value={form.merchant}
+            onChangeText={(t) => set('merchant', t)}
+            placeholder="Shop name"
+            hint={conf ? CONFIDENCE_LABEL[conf.merchant] : undefined}
+            autoCapitalize="words"
+            returnKeyType="next"
+          />
+          <View style={{ flexDirection: 'row', gap: spacing.md, alignItems: 'flex-start' }}>
+            <Field
+              label="Date"
+              value={form.date}
+              onChangeText={(t) => set('date', t)}
+              placeholder="YYYY-MM-DD"
+              error={fieldErrors.date}
+              hint={conf ? CONFIDENCE_LABEL[conf.date] : undefined}
+              keyboardType="numbers-and-punctuation"
+              maxLength={10}
+            />
+            {!form.date ? (
+              <View style={{ paddingTop: 22 }}>
+                <Button label="Today" variant="secondary" onPress={() => set('date', todayIso())} />
+              </View>
+            ) : null}
+          </View>
+          <View style={{ gap: spacing.xs }}>
+            <AppText variant="label" tone="muted">
+              Currency{pending && !pending.draft.currencyDetected && !isEdit ? ' (not printed, using your default)' : ''}
+            </AppText>
+            <View style={{ flexDirection: 'row', gap: spacing.sm }}>
+              {CURRENCIES.map((c) => (
+                <Chip key={c.code} label={`${c.symbol} ${c.code}`} selected={form.currency === c.code} onPress={() => set('currency', c.code)} />
+              ))}
+            </View>
+          </View>
+        </View>
+      </Card>
+
+      <SectionTitle title="Amounts" />
+      <Card>
+        <View style={{ gap: spacing.lg }}>
+          <Field
+            label="Total paid"
+            value={form.total}
+            onChangeText={(t) => set('total', t)}
+            prefix={symbol}
+            placeholder="0.00"
+            keyboardType="decimal-pad"
+            error={fieldErrors.total}
+            hint={conf ? CONFIDENCE_LABEL[conf.total] : undefined}
+            style={{ fontFamily: 'Inter_600SemiBold', fontSize: 17 }}
+          />
+          <View style={{ flexDirection: 'row', gap: spacing.md }}>
+            <Field label="Subtotal" value={form.subtotal} onChangeText={(t) => set('subtotal', t)} prefix={symbol} placeholder="Optional" keyboardType="decimal-pad" error={fieldErrors.subtotal} />
+            <Field label="Discount" value={form.discount} onChangeText={(t) => set('discount', t)} prefix={symbol} placeholder="None" keyboardType="decimal-pad" error={fieldErrors.discount} />
+          </View>
+          <View style={{ flexDirection: 'row' }}>
+            <Field label="VAT" value={form.vat} onChangeText={onVatChange} prefix={symbol} placeholder="Unknown" keyboardType="decimal-pad" error={fieldErrors.vat} hint={conf ? CONFIDENCE_LABEL[conf.vat] : undefined} />
+          </View>
+        </View>
+      </Card>
+
+      <SectionTitle title="VAT source" />
+      <Card>
+        <View style={{ gap: spacing.md }}>
+          <View style={styles.statusGrid}>
+            {(Object.keys(VAT_STATUS_META) as VatStatus[]).map((s) => {
+              const m = VAT_STATUS_META[s];
+              const on = form.vatStatus === s;
+              return (
+                <Pressable
+                  key={s}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: on }}
+                  accessibilityLabel={`${m.label}. ${m.description}`}
+                  onPress={() => setStatus(s)}
+                  style={[styles.statusOpt, on && { borderColor: m.fg, backgroundColor: m.bg }]}
+                >
+                  <Icon name={m.icon} size={16} color={on ? m.fg : colors.inkSubtle} />
+                  <AppText variant="label" style={{ color: on ? m.fg : colors.ink, flex: 1 }}>
+                    {m.label.replace('VAT ', '').replace(/^./, (c) => c.toUpperCase())}
+                  </AppText>
+                </Pressable>
+              );
+            })}
+          </View>
+          <AppText variant="caption" tone="muted">
+            {meta.description}
+            {treatment ? ` · ${treatment}` : ''}
+          </AppText>
+
+          {form.vatLines.length ? (
+            <View style={styles.vatTable}>
+              <View style={styles.vatRow}>
+                {['Rate', 'Net', 'VAT', 'Gross'].map((h) => (
+                  <AppText key={h} variant="caption" tone="muted" style={styles.vatCell}>
+                    {h}
+                  </AppText>
+                ))}
+                <View style={{ width: 36 }} />
+              </View>
+              {form.vatLines.map((l, i) => (
+                <View key={i} style={styles.vatRow}>
+                  <AppText variant="label" style={styles.vatCell}>
+                    {l.code ? `${l.code} ` : ''}
+                    {l.rateBp !== null ? formatRate(l.rateBp) : '?'}
+                  </AppText>
+                  {[l.net, l.vat, l.gross].map((v, j) => (
+                    <AppText key={j} variant="label" style={[styles.vatCell, { fontVariant: ['tabular-nums'] }]}>
+                      {v !== null ? toInputString(v) : '–'}
+                    </AppText>
+                  ))}
+                  <IconButton
+                    icon="close"
+                    label="Remove VAT line"
+                    size={36}
+                    onPress={() => set('vatLines', form.vatLines.filter((_, k) => k !== i))}
+                  />
+                </View>
+              ))}
+            </View>
+          ) : null}
+
+          {rates.length ? (
+            <View style={{ gap: spacing.sm }}>
+              <AppText variant="label" tone="muted">
+                No VAT printed? Estimate from a single rate on the total:
+              </AppText>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>
+                {rates.map((r) => (
+                  <Chip key={r} label={formatRate(r)} onPress={() => estimate(r)} icon="calculator-outline" />
+                ))}
+              </View>
+              <AppText variant="caption" tone="subtle">
+                Only use this if every item on the receipt has the same rate. Estimated VAT is labelled as such.
+              </AppText>
+            </View>
+          ) : null}
+        </View>
+      </Card>
+
+      <SectionTitle
+        title={`Items${form.items.length ? ` (${form.items.length})` : ''}`}
+        action={<Button label="Add item" icon="add" variant="ghost" onPress={() => set('items', [...form.items, { key: nextKey(), description: '', amount: '' }])} />}
+      />
+      <Card padded={form.items.length === 0}>
+        {form.items.length === 0 ? (
+          <AppText tone="muted" variant="label">
+            No items were identified. Items are optional.
+          </AppText>
+        ) : (
+          form.items.map((it, idx) => (
+            <View key={it.key} style={[styles.itemRow, idx > 0 && styles.itemDivider]}>
+              <View style={{ flex: 1.6 }}>
+                <Field
+                  label={`Item ${idx + 1}`}
+                  value={it.description}
+                  onChangeText={(t) => set('items', form.items.map((x) => (x.key === it.key ? { ...x, description: t } : x)))}
+                  placeholder="Description"
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Field
+                  label="Amount"
+                  value={it.amount}
+                  onChangeText={(t) => set('items', form.items.map((x) => (x.key === it.key ? { ...x, amount: t } : x)))}
+                  placeholder="0.00"
+                  keyboardType="numbers-and-punctuation"
+                  error={it.amount.trim() && parseUserAmount(it.amount) === null ? 'Invalid' : null}
+                />
+              </View>
+              <View style={{ paddingTop: 20 }}>
+                <IconButton icon="trash-outline" label={`Remove item ${idx + 1}`} tone="danger" onPress={() => set('items', form.items.filter((x) => x.key !== it.key))} />
+              </View>
+            </View>
+          ))
+        )}
+      </Card>
+
+      <SectionTitle title="Note" />
+      <Card>
+        <Field label="Note (optional)" value={form.note} onChangeText={(t) => set('note', t)} placeholder="e.g. Business lunch" multiline />
+      </Card>
+
+      {infos.length ? (
+        <View style={{ gap: spacing.xs }}>
+          {infos.map((i) => (
+            <AppText key={i.code} variant="caption" tone="muted">
+              {i.message}
+            </AppText>
+          ))}
+        </View>
+      ) : null}
+
+      {original.rawText ? (
+        <Card tone="sunken">
+          <Pressable accessibilityRole="button" onPress={() => setShowRaw((s) => !s)} style={styles.rawToggle}>
+            <AppText variant="label">Recognised text</AppText>
+            <Icon name={showRaw ? 'chevron-up' : 'chevron-down'} size={16} color={colors.inkMuted} />
+          </Pressable>
+          {showRaw ? (
+            <AppText variant="caption" style={{ fontFamily: 'Inter_400Regular', marginTop: spacing.sm }} selectable>
+              {original.rawText}
+            </AppText>
+          ) : null}
+        </Card>
+      ) : null}
+
+      {parsed.total !== null ? (
+        <AppText variant="caption" tone="subtle" align="center">
+          Saving {money(parsed.total, form.currency)}
+          {parsed.vat !== null && form.vatStatus !== 'not_identified' ? ` with VAT ${money(parsed.vat, form.currency)}` : ' with VAT not identified'}
+        </AppText>
+      ) : null}
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  statusGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  statusOpt: {
+    flexBasis: '47%',
+    flexGrow: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    minHeight: 44,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.md,
+    borderWidth: 1.5,
+    borderColor: colors.border,
+  },
+  vatTable: { borderRadius: radius.md, backgroundColor: colors.surfaceSunken, paddingHorizontal: spacing.md, paddingVertical: spacing.xs },
+  vatRow: { flexDirection: 'row', alignItems: 'center', minHeight: 36 },
+  vatCell: { flex: 1 },
+  itemRow: { flexDirection: 'row', gap: spacing.sm, alignItems: 'flex-start', padding: spacing.md },
+  itemDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  rawToggle: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 32 },
+});

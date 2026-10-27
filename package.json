@@ -1,22 +1,82 @@
 {
   "name": "slip-scanner",
   "version": "1.0.0",
-  "main": "index.ts",
+  "main": "expo-router/entry",
   "dependencies": {
+    "@expo-google-fonts/inter": "^0.4.2",
+    "@expo/vector-icons": "^15.0.2",
+    "@react-native-ml-kit/text-recognition": "^2.0.0",
     "expo": "~58.0.19",
+    "expo-asset": "~58.0.18",
+    "expo-camera": "~58.0.12",
+    "expo-constants": "~58.0.13",
+    "expo-dev-client": "~58.0.15",
+    "expo-file-system": "~58.0.11",
+    "expo-font": "~58.0.10",
+    "expo-haptics": "~58.0.7",
+    "expo-image": "~58.0.17",
+    "expo-image-picker": "~58.0.10",
+    "expo-linking": "~58.0.14",
+    "expo-navigation-bar": "~58.0.4",
+    "expo-router": "~58.0.26",
+    "expo-sharing": "~58.0.20",
+    "expo-splash-screen": "~58.0.11",
+    "expo-sqlite": "~58.0.14",
     "expo-status-bar": "~58.0.4",
     "react": "19.3.0",
-    "react-native": "0.88.0"
+    "react-dom": "19.3.0",
+    "react-native": "0.88.0",
+    "react-native-document-scanner-plugin": "^2.0.4",
+    "react-native-safe-area-context": "~5.10.1",
+    "react-native-screens": "~4.30.0"
   },
   "devDependencies": {
+    "@testing-library/react-native": "^14.1.0",
+    "@types/jest": "30.0.0",
+    "@types/node": "^24.19.2",
     "@types/react": "~19.3.0",
+    "eslint": "^9.0.0",
+    "eslint-config-expo": "~58.0.4",
+    "jest": "~30.5.2",
+    "jest-expo": "~58.0.12",
     "typescript": "~6.0.3"
   },
   "scripts": {
-    "start": "expo start",
-    "android": "expo start --android",
-    "ios": "expo start --ios",
-    "web": "expo start --web"
+    "start": "expo start --dev-client",
+    "android": "expo run:android",
+    "ios": "expo run:ios",
+    "test": "jest",
+    "typecheck": "tsc --noEmit",
+    "lint": "expo lint",
+    "ai-server": "node --env-file-if-exists=.env.local server/index.mjs"
+  },
+  "jest": {
+    "projects": [
+      {
+        "displayName": "logic",
+        "preset": "jest-expo/node",
+        "testMatch": [
+          "<rootDir>/src/domain/**/*.test.ts",
+          "<rootDir>/src/db/**/*.test.ts"
+        ],
+        "moduleNameMapper": {
+          "^@/(.*)$": "<rootDir>/src/$1"
+        }
+      },
+      {
+        "displayName": "ui",
+        "preset": "jest-expo/ios",
+        "testMatch": [
+          "<rootDir>/src/__tests__/**/*.ui.test.tsx"
+        ],
+        "setupFilesAfterEnv": [
+          "<rootDir>/src/test/uiSetup.tsx"
+        ],
+        "moduleNameMapper": {
+          "^@/(.*)$": "<rootDir>/src/$1"
+        }
+      }
+    ]
   },
   "private": true
 }

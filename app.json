@@ -1,25 +1,92 @@
 {
   "expo": {
-    "name": "slip-scanner",
-    "slug": "slip-scanner",
+    "name": "Receiptly",
+    "slug": "receiptly",
+    "scheme": "receiptly",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
+    "backgroundColor": "#FAF8F4",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": false,
+      "bundleIdentifier": "com.receiptly.app",
+      "config": {
+        "usesNonExemptEncryption": false
+      }
     },
     "android": {
+      "package": "com.receiptly.app",
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#FAF8F4",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO"
+      ],
+      "permissions": [
+        "android.permission.CAMERA"
+      ]
     },
     "web": {
       "favicon": "./assets/favicon.png"
-    }
+    },
+    "plugins": [
+      "expo-router",
+      "expo-status-bar",
+      "expo-sqlite",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#FAF8F4",
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 160
+        }
+      ],
+      "expo-font",
+      "expo-image",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow $(PRODUCT_NAME) to use the camera to photograph your receipts.",
+          "recordAudioAndroid": false,
+          "barcodeScannerEnabled": false
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow $(PRODUCT_NAME) to import receipt photos from your library.",
+          "cameraPermission": "Allow $(PRODUCT_NAME) to use the camera to photograph your receipts.",
+          "microphonePermission": false
+        }
+      ],
+      "expo-asset",
+      [
+        "expo-navigation-bar",
+        { "hidden": true, "enforceContrast": false, "style": "dark" }
+      ],
+      [
+        "react-native-document-scanner-plugin",
+        { "cameraPermission": "Allow $(PRODUCT_NAME) to use the camera to scan your receipts." }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "7947d3aa-d2e9-41c8-bc82-23c986ad4335"
+      }
+    },
+    "owner": "azaan890"
   }
 }

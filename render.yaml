@@ -1,0 +1,19 @@
+# Render Blueprint for the Receiptly AI backend (free tier).
+# Only server/ is deployed; the Expo app is not installed on Render.
+services:
+  - type: web
+    name: receiptly-ai
+    runtime: node
+    plan: free
+    rootDir: server
+    buildCommand: echo "no dependencies"
+    startCommand: node index.mjs
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: RECEIPTLY_CLIENT_TOKEN
+        sync: false
