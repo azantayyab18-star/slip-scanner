@@ -69,6 +69,9 @@ export interface Receipt extends Omit<ReceiptDraft, 'confidence' | 'notes' | 'cu
   createdAt: string;
   updatedAt: string;
   total: Minor;
+  organizationId?: string | null;
+  ownerUserId?: string | null;
+  cloudSyncStatus?: 'local_only' | 'pending' | 'synced';
 }
 
 export type IssueSeverity = 'error' | 'warning' | 'info';

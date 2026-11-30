@@ -48,7 +48,7 @@ AI is off by default. The app works fully offline without it. When you turn it o
 
 - The mobile app never holds an API key. It sends only the OCR **text**, not the photo, to **your own backend**:
   ```bash
-  # put GEMINI_API_KEY=... (and optionally RECEIPTLY_CLIENT_TOKEN=...) in .env.local (gitignored), then:
+  # put GEMINI_API_KEY=... (and optionally RECEIPTLY_CLIENT_TOKEN=...) in .env (gitignored), then:
   npm run ai-server
   # optional: GEMINI_MODEL=gemini-3.1-flash-lite GEMINI_FALLBACK_MODEL=gemini-flash-lite-latest PORT=8787 RATE_PER_MIN=20
   ```
@@ -57,6 +57,48 @@ AI is off by default. The app works fully offline without it. When you turn it o
 - Anti-fabrication: an AI-suggested amount is accepted **only if that exact amount is printed in the OCR text** (`src/domain/aiMerge.ts`). AI never overrides values that ordinary parsing found with confidence. Every AI-filled field is noted on the review screen.
 
 For production, deploy the server behind HTTPS and keep `RECEIPTLY_CLIENT_TOKEN` set.
+
+## Accounts and organisation access
+
+The app supports individual accounts and organisation administrators. Admins create an organisation and invite members by email. Members see their own synced receipt details; admins can see all synced receipt details in their organisation. Member invitations are accepted when the invited email signs in or creates an account.
+
+### Supabase setup
+
+1. Create a Supabase project.
+2. In the Supabase SQL Editor, run [`supabase/migrations/20261129000000_organization_accounts_and_receipts.sql`](./supabase/migrations/20261129000000_organization_accounts_and_receipts.sql). It creates the organization, membership, invitation and receipt tables with row-level security policies.
+3. Keep email confirmation enabled. The database refuses to create an organisation or accept an invitation until the account email is confirmed.
+4. In **Authentication → URL Configuration**, allow the app callback `receiptly://auth/callback`. Add the Expo development callback URL shown by the development build when testing sign-up locally.
+5. Add these variables to the local `.env` file and to the EAS `production` environment for production builds:
+
+   ```dotenv
+   EXPO_PUBLIC_SUPABASE_URL=https://YOUR_PROJECT.supabase.co
+   EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=YOUR_SUPABASE_PUBLISHABLE_KEY
+   ```
+
+   The publishable key is intended for the app. **Never** add the Supabase service-role key to an `EXPO_PUBLIC_` variable or the mobile build.
+6. Configure Supabase Auth email delivery with a production SMTP provider. Default test email delivery is rate-limited and is not suitable for production.
+
+### Email invitations
+
+The existing Render backend sends invitations. Configure these server-only Render environment variables:
+
+```text
+SUPABASE_URL
+SUPABASE_SERVICE_ROLE_KEY
+RESEND_API_KEY
+INVITE_FROM_EMAIL
+RECEIPTLY_INVITE_URL=receiptly://account
+```
+
+Verify the sender domain with Resend. The backend validates the caller's Supabase access token and admin membership before creating an invitation; the service-role key stays on the server. `RECEIPTLY_CLIENT_TOKEN` and `EXPO_PUBLIC_AI_TOKEN` must match if the backend token check is enabled. Set `EXPO_PUBLIC_AI_BACKEND_URL` to the HTTPS Render URL in the app's EAS environment so admins can send invitations.
+
+For local development, copy `.env.example` to `.env`, fill in the values, and run `npm run ai-server`. The `.env` file is gitignored. Server-only values must never be copied into EAS app variables.
+
+### Receipt sync and privacy
+
+On the first sign-in, the app asks whether to upload receipt details already saved on that device. If accepted, it uploads merchant, date, totals, VAT, line items and notes. If declined, those existing receipts remain local. New and edited receipts sync automatically, and each account downloads its own synced details on other devices. Photos and raw OCR text are never sent to Supabase; ML Kit recognition remains on-device. Organization administrators can read synced organization details, while members can read only their own rows. The policies are enforced by Supabase RLS, not only by the UI.
+
+Run a new development or production build after setting the Expo public variables. The Supabase project is not included in this repository; live sign-up, email delivery and RLS behavior require your project and provider credentials.
 
 ## How VAT is determined
 
@@ -76,19 +118,19 @@ Rules the code follows:
 ## Project layout
 
 ```
-src/app/            Expo Router screens (tabs: Home, Receipts, Reports, Settings; scan, process, review, receipt/[id], onboarding)
+src/app/            Expo Router screens (tabs, account, organization access, scan, review and receipts)
 src/components/     Design-system UI (ui/), receipt widgets, charts
 src/theme/tokens.ts Colours, type, spacing, radius, shadows
 src/domain/         Pure TypeScript: money, receipt parser, VAT validation, stats, CSV, AI merge (+ tests)
 src/db/             SQLite schema/migrations, receipts and settings repositories (+ tests)
-src/services/       ML Kit OCR adapter, image storage, CSV export, AI client
-src/state/          App context (db, settings), data hooks, in-memory scan drafts
+src/services/       ML Kit OCR adapter, image storage, Supabase sync, CSV export and AI client
+src/state/          App/auth context, data hooks and in-memory scan drafts
 server/index.mjs    Optional Gemini proxy (no dependencies)
 ```
 
 ## Data and privacy
 
-- Receipts are stored in SQLite (`receiptly.db`). Photos are copied into the app's document directory under `receipts/`.
+- Receipt data is stored in SQLite (`receiptly.db`). With account sync enabled, structured fields are also stored in Supabase; photos remain in the app's private document directory under `receipts/`.
 - Deleting a receipt removes its rows and its photo. "Delete all" in Settings wipes all receipts and photos.
 - The CSV export leaves unknown VAT blank and guards against spreadsheet formula injection.
 

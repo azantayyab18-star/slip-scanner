@@ -7,13 +7,29 @@ export interface AppSettings {
   onboardingComplete: boolean;
   /** Whether unclear scans may use the built-in AI backend (see AI_BACKEND). */
   aiEnabled: boolean;
+  /** User identifier for organization membership tracking. */
+  userId: string;
+  /** Current organisation the user belongs to (null for individual mode). */
+  currentOrganizationId: string | null;
+  /** User's role in the organisation: 'admin' or 'member'. */
+  organizationRole: 'admin' | 'member' | null;
+  /** Consent state for uploading structured fields from receipts saved before sign-in. */
+  receiptSyncConsent: 'pending' | 'accepted' | 'declined';
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
   currency: APP_CONFIG.defaultCurrency,
   region: APP_CONFIG.defaultRegion,
   onboardingComplete: false,
+  /** Whether unclear scans may use the built-in AI backend (see AI_BACKEND). */
   aiEnabled: true,
+  /** User identifier for organization membership tracking. */
+  userId: '',
+  /** Current organisation the user belongs to (null for individual mode). */
+  currentOrganizationId: null,
+  /** User's role in the organisation: 'admin' or 'member'. */
+  organizationRole: 'member',
+  receiptSyncConsent: 'pending',
 };
 
 export async function loadSettings(db: Db): Promise<AppSettings> {

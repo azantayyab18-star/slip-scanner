@@ -12,7 +12,7 @@ export const APP_CONFIG = {
 
 /**
  * The app's AI backend, baked in at build time (EAS environment variables, or
- * .env.local in development). Users never configure it. The token only gates
+ * .env in development). Users never configure it. The token only gates
  * the backend; it is not a Gemini key.
  */
 export const AI_BACKEND = {

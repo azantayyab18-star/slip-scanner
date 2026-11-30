@@ -1,6 +1,6 @@
 import { fireEvent, renderRouter, screen } from 'expo-router/testing-library';
-import { insertReceipt, type ReceiptInput } from '@/db/receipts';
-import { markOnboarded, testDb } from '@/test/ui';
+import type { ReceiptInput } from '@/db/receipts';
+import { insertTestReceipt, markOnboarded, testDb } from '@/test/ui';
 
 const receipt = (merchant: string, item: string): ReceiptInput => ({
   merchant, date: '2026-03-14', currency: 'EUR', subtotal: null, discount: null, vat: null, total: 500,
@@ -10,8 +10,8 @@ const receipt = (merchant: string, item: string): ReceiptInput => ({
 
 test('history search matches merchant or item and shows an empty state', async () => {
   await markOnboarded();
-  await insertReceipt(testDb(), receipt('Freshway Market', 'CRISPS'));
-  await insertReceipt(testDb(), receipt('Tesco', 'Milk'));
+  await insertTestReceipt(testDb(), receipt('Freshway Market', 'CRISPS'));
+  await insertTestReceipt(testDb(), receipt('Tesco', 'Milk'));
 
   await renderRouter('./src/app', { initialUrl: '/history' });
   expect(await screen.findByText('2 saved')).toBeOnTheScreen();

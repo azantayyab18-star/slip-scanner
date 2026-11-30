@@ -17,3 +17,13 @@ services:
         sync: false
       - key: RECEIPTLY_CLIENT_TOKEN
         sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: INVITE_FROM_EMAIL
+        sync: false
+      - key: RECEIPTLY_INVITE_URL
+        value: receiptly://account

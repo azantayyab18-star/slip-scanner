@@ -4,7 +4,7 @@ import { Inter_600SemiBold } from '@expo-google-fonts/inter/600SemiBold';
 import { Inter_700Bold } from '@expo-google-fonts/inter/700Bold';
 import { useFonts } from 'expo-font';
 import { NavigationBar } from 'expo-navigation-bar';
-import { Stack } from 'expo-router';
+import { router, Stack, useSegments } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { SQLiteProvider } from 'expo-sqlite';
 import { StatusBar } from 'expo-status-bar';
@@ -15,26 +15,95 @@ import { BrandSplash } from '@/components/BrandSplash';
 import { APP_CONFIG } from '@/config/app';
 import { migrate, type Db } from '@/db/schema';
 import { AppStateProvider, useApp } from '@/state/AppState';
+import { supabaseConfigured } from '@/services/supabase';
 import { colors } from '@/theme/tokens';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 SplashScreen.setOptions({ duration: 300, fade: true });
 
 function Navigator() {
-  const { settingsLoaded } = useApp();
+  const {
+    settings,
+    settingsLoaded,
+    session,
+    authLoading,
+    accountType,
+    organizationId,
+    organizationLoaded,
+  } = useApp();
+  const segments = useSegments();
+  const currentRoute = segments[0];
   useEffect(() => {
     if (settingsLoaded) SplashScreen.hideAsync().catch(() => {});
   }, [settingsLoaded]);
-  if (!settingsLoaded) return <View style={{ flex: 1, backgroundColor: colors.bg }} />;
+  useEffect(() => {
+    if (!settingsLoaded || authLoading) return;
+    if (!supabaseConfigured || !session) {
+      if (currentRoute !== 'account') router.replace('/account');
+      return;
+    }
+    if (!organizationLoaded) return;
+    if (accountType === 'organization_admin' && !organizationId) {
+      if (currentRoute !== 'org-create') router.replace('/org-create');
+      return;
+    }
+    if (settings.receiptSyncConsent === 'pending') {
+      if (currentRoute !== 'sync-local') router.replace('/sync-local');
+      return;
+    }
+    if (currentRoute === 'account' || currentRoute === 'org-create' || currentRoute === 'sync-local') {
+      router.replace('/');
+    }
+  }, [
+    settingsLoaded,
+    authLoading,
+    session,
+    organizationLoaded,
+    organizationId,
+    accountType,
+    settings.receiptSyncConsent,
+    currentRoute,
+  ]);
+  const routingToAccount = (!supabaseConfigured || !session) && currentRoute !== 'account';
+  const routingToOrganization = Boolean(
+    session &&
+      organizationLoaded &&
+      accountType === 'organization_admin' &&
+      !organizationId &&
+      currentRoute !== 'org-create',
+  );
+  const routingToReceiptConsent = Boolean(
+    session &&
+      organizationLoaded &&
+      settings.receiptSyncConsent === 'pending' &&
+      currentRoute !== 'sync-local',
+  );
+  if (
+    !settingsLoaded ||
+    authLoading ||
+    (session && !organizationLoaded) ||
+    routingToAccount ||
+    routingToOrganization ||
+    routingToReceiptConsent
+  ) {
+    return <View style={{ flex: 1, backgroundColor: colors.bg }} />;
+  }
   return (
     <BrandSplash>
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg }, animation: 'slide_from_right' }}>
+        <Stack.Screen name="account" options={{ gestureEnabled: false }} />
+        <Stack.Screen name="auth/callback" options={{ gestureEnabled: false }} />
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="onboarding" options={{ animation: 'fade', gestureEnabled: false }} />
         <Stack.Screen name="scan" options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }} />
         <Stack.Screen name="process" options={{ gestureEnabled: false, animation: 'fade' }} />
         <Stack.Screen name="review" />
         <Stack.Screen name="receipt/[id]" />
+        <Stack.Screen name="org-create" options={{ presentation: 'fullScreenModal' }} />
+        <Stack.Screen name="org-join" options={{ presentation: 'fullScreenModal' }} />
+        <Stack.Screen name="org-members" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="org-receipts" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="sync-local" options={{ gestureEnabled: false }} />
       </Stack>
     </BrandSplash>
   );

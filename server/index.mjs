@@ -10,7 +10,7 @@
  *   [GEMINI_FALLBACK_MODEL=gemini-flash-lite-latest]  [PORT=8787]
  *   [RECEIPTLY_CLIENT_TOKEN=shared-secret]  node server/index.mjs
  *
- * `npm run ai-server` loads these from .env.local (gitignored).
+ * `npm run ai-server` loads these from .env (gitignored).
  */
 import { Buffer } from 'node:buffer';
 import { createServer } from 'node:http';
@@ -22,11 +22,17 @@ const API_KEY = process.env.GEMINI_API_KEY;
 const MODEL = process.env.GEMINI_MODEL || 'gemini-3.1-flash-lite';
 const FALLBACK_MODEL = process.env.GEMINI_FALLBACK_MODEL ?? 'gemini-flash-lite-latest';
 const CLIENT_TOKEN = process.env.RECEIPTLY_CLIENT_TOKEN || '';
+const SUPABASE_URL = (process.env.SUPABASE_URL || '').replace(/\/$/, '');
+const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+const RESEND_API_KEY = process.env.RESEND_API_KEY || '';
+const INVITE_FROM_EMAIL = process.env.INVITE_FROM_EMAIL || '';
+const INVITE_APP_URL = process.env.RECEIPTLY_INVITE_URL || 'receiptly://account';
+const INVITATIONS_READY = Boolean(SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY && RESEND_API_KEY && INVITE_FROM_EMAIL);
 const MAX_BODY = 64 * 1024;
 const RATE_PER_MIN = Number(process.env.RATE_PER_MIN || 20);
 
-if (!API_KEY) {
-  console.error('GEMINI_API_KEY is not set. Refusing to start.');
+if (!API_KEY && !INVITATIONS_READY) {
+  console.error('Set GEMINI_API_KEY or configure the Supabase invitation and email environment.');
   process.exit(1);
 }
 
@@ -136,6 +142,7 @@ async function requestModel(model, text, currency, region) {
 }
 
 async function callGemini(text, currency, region) {
+  if (!API_KEY) throw Object.assign(new Error('AI parsing is not configured'), { status: 503 });
   let r = await requestModel(MODEL, text, currency, region);
   if (!r.ok && RETRYABLE.has(r.status) && FALLBACK_MODEL && FALLBACK_MODEL !== MODEL) {
     console.warn(`${MODEL} returned ${r.status}; retrying with ${FALLBACK_MODEL}`);
@@ -151,15 +158,185 @@ async function callGemini(text, currency, region) {
   }
 }
 
+function escapeHtml(value) {
+  return value.replace(/[&<>"']/g, (char) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  })[char]);
+}
+
+async function supabaseAdmin(path, options = {}) {
+  const response = await fetch(`${SUPABASE_URL}${path}`, {
+    ...options,
+    headers: {
+      apikey: SUPABASE_SERVICE_ROLE_KEY,
+      Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+    signal: AbortSignal.timeout(10_000),
+  });
+  const text = await response.text();
+  let data = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      throw Object.assign(new Error('Supabase returned an invalid response'), { status: 502 });
+    }
+  }
+  if (!response.ok) {
+    const err = Object.assign(new Error('Supabase request failed'), { status: response.status });
+    throw err;
+  }
+  return data;
+}
+
+async function sendInvitationEmail(email, organizationName) {
+  const appUrl = new URL(INVITE_APP_URL);
+  appUrl.searchParams.set('email', email);
+  const org = escapeHtml(organizationName);
+  const recipient = escapeHtml(email);
+  const link = escapeHtml(appUrl.toString());
+  let response;
+  try {
+    response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${RESEND_API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: INVITE_FROM_EMAIL,
+        to: [email],
+        subject: `Invitation to join ${organizationName.replace(/[\r\n]/g, ' ')} on Receiptly`,
+        text: `You have been invited to join ${organizationName} on Receiptly. Open ${appUrl.toString()} and sign in or create an account using ${email}.`,
+        html: `<p>You have been invited to join <strong>${org}</strong> on Receiptly.</p><p><a href="${link}">Open Receiptly</a>, then sign in or create an account using ${recipient}.</p><p>Receipt details shared by team members are visible to the organisation's administrators. Receipt photos stay on each member's device.</p>`,
+      }),
+      signal: AbortSignal.timeout(10_000),
+    });
+  } catch {
+    throw Object.assign(new Error('Invitation email could not be sent'), { status: 502 });
+  }
+  if (!response.ok) throw Object.assign(new Error('Invitation email could not be sent'), { status: 502 });
+}
+
+async function inviteOrganizationMember(req, body) {
+  if (!INVITATIONS_READY) throw Object.assign(new Error('Organization invitations are not configured'), { status: 503 });
+  const organizationId = typeof body?.organizationId === 'string' ? body.organizationId : '';
+  const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(organizationId)) {
+    throw Object.assign(new Error('A valid organization ID is required'), { status: 400 });
+  }
+  if (email.length > 320 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    throw Object.assign(new Error('A valid email address is required'), { status: 400 });
+  }
+
+  const authorization = req.headers.authorization || '';
+  const accessToken = authorization.startsWith('Bearer ') ? authorization.slice(7) : '';
+  if (!accessToken) throw Object.assign(new Error('Sign in before inviting a member'), { status: 401 });
+
+  const userResponse = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
+    headers: { apikey: SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${accessToken}` },
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!userResponse.ok) throw Object.assign(new Error('The session is invalid or expired'), { status: 401 });
+  const user = await userResponse.json();
+  if (!user?.id || !user?.email) throw Object.assign(new Error('The signed-in account has no email'), { status: 401 });
+
+  const memberParams = new URLSearchParams({
+    organization_id: `eq.${organizationId}`,
+    user_id: `eq.${user.id}`,
+    select: 'role',
+    limit: '1',
+  });
+  const memberships = await supabaseAdmin(`/rest/v1/organization_members?${memberParams}`);
+  if (!Array.isArray(memberships) || memberships[0]?.role !== 'admin') {
+    throw Object.assign(new Error('Only an organization administrator can invite members'), { status: 403 });
+  }
+  const existingMemberParams = new URLSearchParams({
+    email: `eq.${email}`,
+    select: 'organization_id',
+    limit: '1',
+  });
+  const existingMemberships = await supabaseAdmin(`/rest/v1/organization_members?${existingMemberParams}`);
+  if (Array.isArray(existingMemberships) && existingMemberships.length) {
+    throw Object.assign(new Error('This email already belongs to an organization'), { status: 409 });
+  }
+
+  const orgParams = new URLSearchParams({ id: `eq.${organizationId}`, select: 'name', limit: '1' });
+  const organizations = await supabaseAdmin(`/rest/v1/organizations?${orgParams}`);
+  if (!Array.isArray(organizations) || !organizations[0]?.name) {
+    throw Object.assign(new Error('Organization not found'), { status: 404 });
+  }
+
+  const invitationParams = new URLSearchParams({
+    organization_id: `eq.${organizationId}`,
+    email: `eq.${email}`,
+    accepted_at: 'is.null',
+    select: 'id',
+    limit: '1',
+  });
+  const invitations = await supabaseAdmin(`/rest/v1/organization_invitations?${invitationParams}`);
+  const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+  let invitationId;
+  let created = false;
+  if (Array.isArray(invitations) && invitations[0]?.id) {
+    invitationId = invitations[0].id;
+    await supabaseAdmin(`/rest/v1/organization_invitations?id=eq.${encodeURIComponent(invitationId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ expires_at: expiresAt, invited_by: user.id }),
+    });
+  } else {
+    const inserted = await supabaseAdmin('/rest/v1/organization_invitations', {
+      method: 'POST',
+      headers: { Prefer: 'return=representation' },
+      body: JSON.stringify({
+        organization_id: organizationId,
+        email,
+        invited_by: user.id,
+        expires_at: expiresAt,
+      }),
+    });
+    invitationId = Array.isArray(inserted) ? inserted[0]?.id : null;
+    created = true;
+  }
+  if (!invitationId) throw Object.assign(new Error('Could not create the organization invitation'), { status: 502 });
+
+  try {
+    await sendInvitationEmail(email, organizations[0].name);
+  } catch (error) {
+    if (created) {
+      try {
+        await supabaseAdmin(`/rest/v1/organization_invitations?id=eq.${encodeURIComponent(invitationId)}`, {
+          method: 'DELETE',
+        });
+      } catch (rollbackError) {
+        console.error('Could not roll back unsent invitation:', rollbackError.message);
+      }
+    }
+    throw error;
+  }
+  return { ok: true };
+}
+
 const server = createServer(async (req, res) => {
   try {
     // Public so the host's health check (and the app's wake-up ping) work without the token.
     if (req.method === 'GET' && req.url === '/health') return send(res, 200, { ok: true, model: MODEL });
     if (CLIENT_TOKEN && req.headers['x-receiptly-token'] !== CLIENT_TOKEN) return send(res, 401, { error: 'Unauthorized' });
-    if (req.method !== 'POST' || req.url !== '/v1/parse-receipt') return send(res, 404, { error: 'Not found' });
+    if (req.method !== 'POST' || !['/v1/parse-receipt', '/v1/org/invitations'].includes(req.url || '')) {
+      return send(res, 404, { error: 'Not found' });
+    }
     if (rateLimited(req.socket.remoteAddress || 'unknown')) return send(res, 429, { error: 'Too many requests' });
 
     const body = await readJson(req);
+    if (req.url === '/v1/org/invitations') {
+      return send(res, 200, await inviteOrganizationMember(req, body));
+    }
     const text = typeof body?.text === 'string' ? body.text.slice(0, 12_000) : '';
     if (!text.trim()) return send(res, 400, { error: 'text is required' });
     const currency = /^[A-Z]{3}$/.test(body.currency) ? body.currency : 'EUR';

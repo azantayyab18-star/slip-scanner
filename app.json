@@ -86,7 +86,8 @@
             "extraProguardRules": "# Native modules looked up by name/reflection at runtime; R8 must not strip or rename them.\n-keep class com.rnmlkit.** { *; }\n-keep class com.documentscanner.** { *; }\n-keep class com.google.mlkit.** { *; }\n-keep class com.google.android.gms.internal.mlkit_** { *; }\n-keep class com.google.android.gms.mlkit.** { *; }\n-keep class com.google.android.gms.vision.** { *; }\n-dontwarn com.google.mlkit.**"
           }
         }
-      ]
+      ],
+      "expo-sharing"
     ],
     "experiments": {
       "typedRoutes": true

@@ -7,8 +7,18 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Receipt } from '../../domain/types';
 import { nodeDb } from '../../test/nodeDb';
-import { deleteAllReceipts, deleteReceipt, getReceipt, insertReceipt, listReceipts, updateReceipt, type ReceiptInput } from '../receipts';
-import { migrate } from '../schema';
+import {
+  assignLocalReceipts,
+  deleteAllReceipts,
+  deleteReceipt,
+  getReceipt,
+  insertReceipt,
+  listPendingReceiptDeletions,
+  listReceipts,
+  updateReceipt,
+  type ReceiptInput,
+} from '../receipts';
+import { migrate, SCHEMA_VERSION } from '../schema';
 import { loadSettings, saveSetting } from '../settings';
 
 const sample = (p: Partial<ReceiptInput> = {}): ReceiptInput => ({
@@ -94,6 +104,46 @@ describe('receipt repository', () => {
     expect(await listReceipts(db)).toEqual([]);
   });
 
+  test('receipt ownership scopes local lists and migration does not reassign another account', async () => {
+    const mine = await insertReceipt(db, sample({ merchant: 'Mine' }), undefined, undefined, {
+      ownerUserId: 'user-a',
+      organizationId: null,
+    });
+    await insertReceipt(db, sample({ merchant: 'Other user' }), undefined, undefined, {
+      ownerUserId: 'user-b',
+      organizationId: null,
+      cloudSyncStatus: 'synced',
+    });
+    await db.runAsync(
+      'INSERT INTO organizations (id, name, owner_id, created_at) VALUES (?, ?, ?, ?)',
+      ['org-a', 'Org A', 'user-a', '2026-03-14T10:00:00.000Z'],
+    );
+    await insertReceipt(db, sample({ merchant: 'Org receipt' }), undefined, undefined, {
+      ownerUserId: 'user-a',
+      organizationId: 'org-a',
+      cloudSyncStatus: 'synced',
+    });
+    await insertReceipt(db, sample({ merchant: 'Unassigned' }));
+
+    expect((await listReceipts(db, { ownerUserId: 'user-a' })).map((receipt) => receipt.merchant).sort()).toEqual(['Mine', 'Org receipt']);
+    expect((await listReceipts(db, { ownerUserId: null })).map((receipt) => receipt.merchant)).toEqual(['Unassigned']);
+    expect(await assignLocalReceipts(db, 'user-a', null, 'pending')).toBe(1);
+    expect((await getReceipt(db, mine))?.cloudSyncStatus).toBe('pending');
+    expect((await listReceipts(db, { ownerUserId: 'user-b' })).map((receipt) => receipt.merchant)).toEqual(['Other user']);
+  });
+
+  test('deleting a synced receipt queues its cloud deletion', async () => {
+    const id = await insertReceipt(db, sample(), undefined, undefined, {
+      ownerUserId: 'user-a',
+      organizationId: null,
+      cloudSyncStatus: 'synced',
+    });
+
+    await deleteReceipt(db, id);
+
+    expect(await listPendingReceiptDeletions(db)).toEqual([{ receiptId: id, ownerUserId: 'user-a' }]);
+  });
+
   test('settings persist with defaults', async () => {
     expect((await loadSettings(db)).currency).toBe('EUR');
     await saveSetting(db, 'currency', 'GBP');
@@ -118,7 +168,7 @@ describe('receipt repository', () => {
 });
 
 describe('migrations', () => {
-  test('upgrading a version-1 database keeps receipts and adds the discount column', async () => {
+  test('upgrading a version-1 database keeps receipts through the current schema', async () => {
     const old = nodeDb();
     // Recreate the original v1 schema with one receipt in it.
     old.raw.exec(`CREATE TABLE receipts (id TEXT PRIMARY KEY NOT NULL, merchant TEXT, purchase_date TEXT, currency TEXT NOT NULL,
@@ -135,7 +185,7 @@ describe('migrations', () => {
     const r = await getReceipt(old, 'r1');
     expect(r).toMatchObject({ merchant: 'Lidl', total: 1536, vat: 108, discount: null });
     const v = await old.getFirstAsync<{ user_version: number }>('PRAGMA user_version', []);
-    expect(v?.user_version).toBe(2);
+    expect(v?.user_version).toBe(SCHEMA_VERSION);
     old.close();
   });
 });

@@ -16,18 +16,36 @@ import { useApp } from '@/state/AppState';
 import { colors, spacing } from '@/theme/tokens';
 
 export default function Settings() {
-  const { db, settings, updateSetting, notifyDataChanged, dataVersion } = useApp();
+  const {
+    db,
+    settings,
+    updateSetting,
+    notifyDataChanged,
+    dataVersion,
+    session,
+    userEmail,
+    organizationId,
+    organizationName,
+    organizationRole,
+    authError,
+    syncError,
+    syncReceipts,
+    signOut,
+  } = useApp();
   const [count, setCount] = useState<number | null>(null);
   const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
-    countReceipts(db).then(setCount).catch(() => setCount(null));
-  }, [db, dataVersion]);
+    countReceipts(db, session?.user.id).then(setCount).catch(() => setCount(null));
+  }, [db, dataVersion, session?.user.id]);
 
   const doExport = async () => {
     setExporting(true);
     try {
-      const rows = await listReceipts(db);
+      const rows = await listReceipts(
+        db,
+        session ? { ownerUserId: session.user.id } : {},
+      );
       if (!rows.length) {
         Alert.alert('Nothing to export', 'Save a receipt first.');
         return;
@@ -40,6 +58,14 @@ export default function Settings() {
     }
   };
 
+  const retrySync = async () => {
+    try {
+      await syncReceipts();
+    } catch (error) {
+      Alert.alert('Receipt sync failed', (error as Error).message);
+    }
+  };
+
   const wipe = () =>
     Alert.alert('Delete all receipts?', `This permanently deletes ${count ?? 'all'} receipts and their photos from this device. It cannot be undone.`, [
       { text: 'Cancel', style: 'cancel' },
@@ -49,7 +75,7 @@ export default function Settings() {
         onPress: async () => {
           try {
             await deleteAllReceipts(db);
-            deleteAllReceiptImages();
+            await deleteAllReceiptImages();
             notifyDataChanged();
           } catch (e) {
             Alert.alert('Could not delete', (e as Error).message);
@@ -61,6 +87,58 @@ export default function Settings() {
   return (
     <Screen keyboard>
       <Header title="Settings" back />
+
+      <SectionTitle title="Account" />
+      <Card padded={false}>
+        <ListRow icon="person-outline" title={userEmail ?? 'Signed out'} detail={organizationName ?? 'Individual account'} />
+        {organizationId && organizationRole === 'admin' ? (
+          <>
+            <Divider />
+            <ListRow icon="people-outline" title="Manage team access" onPress={() => router.push('/org-members')} />
+            <Divider />
+            <ListRow icon="receipt-outline" title="View team receipts" onPress={() => router.push('/org-receipts')} />
+          </>
+        ) : null}
+        {!organizationId ? (
+          <>
+            <Divider />
+            <ListRow icon="business-outline" title="Create an organisation" onPress={() => router.push('/org-create')} />
+          </>
+        ) : null}
+        <Divider />
+        <ListRow
+          icon="sync-outline"
+          title="Sync receipt details now"
+          detail={syncError ? 'Sync needs attention' : 'Photos and OCR text stay on this device'}
+          onPress={() => void retrySync()}
+        />
+        <Divider />
+        <ListRow
+          icon="log-out-outline"
+          title="Sign out"
+          destructive
+          onPress={() => {
+            Alert.alert('Sign out?', 'Your locally saved receipts will remain on this device.', [
+              { text: 'Cancel', style: 'cancel' },
+              {
+                text: 'Sign out',
+                style: 'destructive',
+                onPress: () => void signOut().catch((error: Error) => Alert.alert('Could not sign out', error.message)),
+              },
+            ]);
+          }}
+        />
+      </Card>
+      {syncError ? (
+        <Notice tone="danger" title="Receipt sync failed">
+          {syncError}
+        </Notice>
+      ) : null}
+      {authError ? (
+        <Notice tone="danger" title="Organization access needs attention">
+          {authError}
+        </Notice>
+      ) : null}
 
       <SectionTitle title="Preferences" />
       <Card>
@@ -129,10 +207,12 @@ export default function Settings() {
       <SectionTitle title="Privacy" />
       <Card>
         <View style={{ gap: spacing.sm }}>
-          <AppText variant="label">• Receipts and photos are stored only on this device, in the app’s private storage.</AppText>
+          <AppText variant="label">• Receipt photos and raw OCR text stay only on this device.</AppText>
+          <AppText variant="label">• If you choose to sync, structured receipt details are stored securely in your account.</AppText>
+          <AppText variant="label">• Members see their own synced receipts; organisation admins can see all synced receipts in their organisation.</AppText>
           <AppText variant="label">• Text recognition (Google ML Kit) runs on your phone and works offline.</AppText>
-          <AppText variant="label">• Photos never leave your phone. When a scan is unclear and AI assistance is on, only the recognised text is sent.</AppText>
-          <AppText variant="label">• Uninstalling the app deletes all of its data. Export a CSV first if you need a copy.</AppText>
+          <AppText variant="label">• When AI assistance is on, only recognised text is sent for unclear scans. Photos are never sent.</AppText>
+          <AppText variant="label">• Uninstalling the app deletes locally stored photos and receipts. Export a CSV first if you need a copy.</AppText>
         </View>
       </Card>
 

@@ -74,7 +74,7 @@ const CONFIDENCE_LABEL: Record<FieldConfidence, string | undefined> = {
 
 export default function Review() {
   const { draftId, receiptId } = useLocalSearchParams<{ draftId?: string; receiptId?: string }>();
-  const { db, settings, notifyDataChanged } = useApp();
+  const { db, settings, notifyDataChanged, organizationId, session } = useApp();
   const { start: startScan } = useStartScan();
   const money = useMoney();
   const pending = useMemo(() => getDraft(draftId), [draftId]);
@@ -95,12 +95,13 @@ export default function Review() {
     getReceipt(db, receiptId)
       .then((r) => {
         if (!r) return setLoadError('This receipt no longer exists.');
+        if (!session || r.ownerUserId !== session.user.id) return setLoadError('This receipt belongs to a different account.');
         setOriginal({ rawText: r.rawText, source: r.source });
         setImageUri(r.imageUri);
         setForm(toForm(r, r.note));
       })
       .catch((e: Error) => setLoadError(e.message));
-  }, [db, isEdit, receiptId]);
+  }, [db, isEdit, receiptId, session]);
 
   const parsed = useMemo(() => {
     if (!form) return null;
@@ -216,14 +217,19 @@ export default function Review() {
         imageUri,
         note: form.note.trim() || null,
       };
+      const ownership = {
+        ownerUserId: session?.user.id ?? null,
+        organizationId,
+        cloudSyncStatus: session ? 'pending' as const : 'local_only' as const,
+      };
       if (isEdit && receiptId) {
-        await updateReceipt(db, receiptId, input);
+        await updateReceipt(db, receiptId, input, new Date().toISOString(), ownership);
         notifyDataChanged();
         router.back();
       } else {
         const id = newId();
         const stored = imageUri ? persistReceiptImage(imageUri, id) : null;
-        await insertReceipt(db, { ...input, imageUri: stored }, id);
+        await insertReceipt(db, { ...input, imageUri: stored }, id, new Date().toISOString(), ownership);
         dropDraft(draftId);
         notifyDataChanged();
         router.dismissTo('/');

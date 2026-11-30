@@ -9,8 +9,9 @@ export interface Db {
 
 export type SqlParam = string | number | null;
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 5;
 
+/** Forward-only, additive migrations keyed by PRAGMA user_version. Never drops data. */
 const MIGRATIONS: Record<number, string> = {
   1: `
     CREATE TABLE IF NOT EXISTS receipts (
@@ -60,6 +61,33 @@ const MIGRATIONS: Record<number, string> = {
     );
   `,
   2: `ALTER TABLE receipts ADD COLUMN discount_minor INTEGER;`,
+  3: `
+    CREATE TABLE IF NOT EXISTS organizations (
+      id TEXT PRIMARY KEY NOT NULL,
+      name TEXT NOT NULL,
+      owner_id TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS organization_members (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'member',
+      joined_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_members_org ON organization_members (organization_id);
+    CREATE INDEX IF NOT EXISTS idx_members_user ON organization_members (user_id);
+  `,
+  4: `ALTER TABLE receipts ADD COLUMN organization_id TEXT REFERENCES organizations(id) ON DELETE SET NULL;`,
+  5: `
+    ALTER TABLE receipts ADD COLUMN owner_user_id TEXT;
+    ALTER TABLE receipts ADD COLUMN cloud_sync_status TEXT NOT NULL DEFAULT 'local_only';
+    CREATE TABLE IF NOT EXISTS receipt_sync_deletions (
+      receipt_id TEXT PRIMARY KEY NOT NULL,
+      owner_user_id TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_receipts_owner ON receipts (owner_user_id, purchase_date);
+  `,
 };
 
 /** Forward-only, additive migrations keyed by PRAGMA user_version. Never drops data. */

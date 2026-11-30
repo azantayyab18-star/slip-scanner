@@ -18,6 +18,9 @@ interface ReceiptRow {
   note: string | null;
   created_at: string;
   updated_at: string;
+  organization_id: string | null;
+  owner_user_id: string | null;
+  cloud_sync_status: 'local_only' | 'pending' | 'synced';
 }
 
 interface ItemRow {
@@ -42,7 +45,13 @@ interface VatRow {
 export type ReceiptInput = Omit<Receipt, 'id' | 'createdAt' | 'updatedAt'>;
 
 /** Lightweight row for lists and statistics (no items/raw text). */
-export type ReceiptSummary = Omit<Receipt, 'items' | 'vatLines' | 'rawText'> & { itemCount: number };
+export type ReceiptSummary = Omit<Receipt, 'items' | 'vatLines' | 'rawText'> & { itemCount: number; organizationId: string | null };
+
+export interface ReceiptOwnership {
+  ownerUserId: string | null;
+  organizationId: string | null;
+  cloudSyncStatus?: 'local_only' | 'pending' | 'synced';
+}
 
 export function newId(): string {
   const rand = Math.random().toString(36).slice(2, 10);
@@ -67,6 +76,9 @@ function rowToSummary(r: ReceiptRow & { item_count?: number }): ReceiptSummary {
     createdAt: r.created_at,
     updatedAt: r.updated_at,
     itemCount: r.item_count ?? 0,
+    organizationId: r.organization_id,
+    ownerUserId: r.owner_user_id,
+    cloudSyncStatus: r.cloud_sync_status,
   };
 }
 
@@ -107,28 +119,63 @@ function receiptParams(r: ReceiptInput): SqlParam[] {
   ];
 }
 
-export async function insertReceipt(db: Db, input: ReceiptInput, id = newId(), now = new Date().toISOString()): Promise<string> {
+export async function insertReceipt(
+  db: Db,
+  input: ReceiptInput,
+  id = newId(),
+  now = new Date().toISOString(),
+  ownership: ReceiptOwnership = { ownerUserId: null, organizationId: null },
+): Promise<string> {
   await db.withTransactionAsync(async () => {
     await db.runAsync(
       `INSERT INTO receipts (merchant, purchase_date, currency, subtotal_minor, discount_minor, vat_minor, total_minor, vat_status,
-         vat_treatment, image_uri, raw_text, source, note, id, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [...receiptParams(input), id, now, now],
+         vat_treatment, image_uri, raw_text, source, note, id, created_at, updated_at, organization_id, owner_user_id, cloud_sync_status)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        ...receiptParams(input),
+        id,
+        now,
+        now,
+        ownership.organizationId,
+        ownership.ownerUserId,
+        ownership.cloudSyncStatus ?? (ownership.ownerUserId ? 'pending' : 'local_only'),
+      ],
     );
     await writeChildren(db, id, input.items, input.vatLines);
   });
   return id;
 }
 
-export async function updateReceipt(db: Db, id: string, input: ReceiptInput, now = new Date().toISOString()): Promise<void> {
+export async function updateReceipt(
+  db: Db,
+  id: string,
+  input: ReceiptInput,
+  now = new Date().toISOString(),
+  ownership?: ReceiptOwnership,
+): Promise<void> {
   await db.withTransactionAsync(async () => {
-    const res = await db.runAsync(
-      `UPDATE receipts SET merchant = ?, purchase_date = ?, currency = ?, subtotal_minor = ?, discount_minor = ?, vat_minor = ?,
-         total_minor = ?, vat_status = ?, vat_treatment = ?, image_uri = ?, raw_text = ?, source = ?, note = ?,
-         updated_at = ?
-       WHERE id = ?`,
-      [...receiptParams(input), now, id],
-    );
+    const res = ownership
+      ? await db.runAsync(
+          `UPDATE receipts SET merchant = ?, purchase_date = ?, currency = ?, subtotal_minor = ?, discount_minor = ?, vat_minor = ?,
+             total_minor = ?, vat_status = ?, vat_treatment = ?, image_uri = ?, raw_text = ?, source = ?, note = ?,
+             updated_at = ?, organization_id = ?, owner_user_id = ?, cloud_sync_status = ?
+            WHERE id = ?`,
+          [
+            ...receiptParams(input),
+            now,
+            ownership.organizationId,
+            ownership.ownerUserId,
+            ownership.cloudSyncStatus ?? (ownership.ownerUserId ? 'pending' : 'local_only'),
+            id,
+          ],
+        )
+      : await db.runAsync(
+          `UPDATE receipts SET merchant = ?, purchase_date = ?, currency = ?, subtotal_minor = ?, discount_minor = ?, vat_minor = ?,
+             total_minor = ?, vat_status = ?, vat_treatment = ?, image_uri = ?, raw_text = ?, source = ?, note = ?,
+             updated_at = ?, cloud_sync_status = CASE WHEN owner_user_id IS NULL THEN cloud_sync_status ELSE 'pending' END
+            WHERE id = ?`,
+          [...receiptParams(input), now, id],
+        );
     if (res.changes === 0) throw new Error('Receipt not found');
     await writeChildren(db, id, input.items, input.vatLines);
   });
@@ -142,6 +189,8 @@ export async function getReceipt(db: Db, id: string): Promise<Receipt | null> {
   const { itemCount: _ignored, ...summary } = rowToSummary(row);
   return {
     ...summary,
+    ownerUserId: row.owner_user_id,
+    cloudSyncStatus: row.cloud_sync_status,
     rawText: row.raw_text,
     items: items.map((i) => ({
       description: i.description,
@@ -166,6 +215,8 @@ export interface ListFilter {
   from?: string | null;
   to?: string | null;
   limit?: number;
+  organizationId?: string | null;
+  ownerUserId?: string | null;
 }
 
 /** Effective date: printed purchase date, or the save date when none was found. */
@@ -189,6 +240,24 @@ export async function listReceipts(db: Db, filter: ListFilter = {}): Promise<Rec
     where.push(`${EFFECTIVE_DATE} <= ?`);
     params.push(filter.to);
   }
+  if (filter.organizationId !== undefined) {
+    if (filter.organizationId === null) {
+      where.push('r.organization_id IS NULL');
+    } else {
+      where.push('r.organization_id = ?');
+      params.push(filter.organizationId);
+    }
+  } else if (filter.ownerUserId === undefined) {
+    where.push(`r.organization_id IS NULL`);
+  }
+  if (filter.ownerUserId !== undefined) {
+    if (filter.ownerUserId === null) {
+      where.push('r.owner_user_id IS NULL');
+    } else {
+      where.push('r.owner_user_id = ?');
+      params.push(filter.ownerUserId);
+    }
+  }
   const sql = `SELECT r.*, (SELECT COUNT(*) FROM receipt_items i WHERE i.receipt_id = r.id) AS item_count
     FROM receipts r ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
     ORDER BY ${EFFECTIVE_DATE} DESC, r.created_at DESC
@@ -198,9 +267,19 @@ export async function listReceipts(db: Db, filter: ListFilter = {}): Promise<Rec
 }
 
 export async function deleteReceipt(db: Db, id: string): Promise<{ imageUri: string | null } | null> {
-  const row = await db.getFirstAsync<{ image_uri: string | null }>('SELECT image_uri FROM receipts WHERE id = ?', [id]);
+  const row = await db.getFirstAsync<{
+    image_uri: string | null;
+    owner_user_id: string | null;
+    cloud_sync_status: 'local_only' | 'pending' | 'synced';
+  }>('SELECT image_uri, owner_user_id, cloud_sync_status FROM receipts WHERE id = ?', [id]);
   if (!row) return null;
   await db.withTransactionAsync(async () => {
+    if (row.owner_user_id && row.cloud_sync_status !== 'local_only') {
+      await db.runAsync(
+        'INSERT OR REPLACE INTO receipt_sync_deletions (receipt_id, owner_user_id) VALUES (?, ?)',
+        [id, row.owner_user_id],
+      );
+    }
     await db.runAsync('DELETE FROM receipt_items WHERE receipt_id = ?', [id]);
     await db.runAsync('DELETE FROM vat_lines WHERE receipt_id = ?', [id]);
     await db.runAsync('DELETE FROM receipts WHERE id = ?', [id]);
@@ -208,15 +287,86 @@ export async function deleteReceipt(db: Db, id: string): Promise<{ imageUri: str
   return { imageUri: row.image_uri };
 }
 
+export async function assignLocalReceipts(
+  db: Db,
+  ownerUserId: string,
+  organizationId: string | null,
+  cloudSyncStatus: 'local_only' | 'pending',
+): Promise<number> {
+  const result = await db.runAsync(
+    `UPDATE receipts
+       SET owner_user_id = ?, organization_id = ?, cloud_sync_status = ?
+     WHERE owner_user_id IS NULL`,
+    [ownerUserId, organizationId, cloudSyncStatus],
+  );
+  return result.changes;
+}
+
+export async function listPendingReceiptIds(db: Db, ownerUserId: string): Promise<string[]> {
+  const rows = await db.getAllAsync<{ id: string }>(
+    `SELECT id FROM receipts
+      WHERE owner_user_id = ? AND cloud_sync_status = 'pending'
+      ORDER BY updated_at`,
+    [ownerUserId],
+  );
+  return rows.map(({ id }) => id);
+}
+
+export async function markReceiptSynced(db: Db, id: string): Promise<void> {
+  await db.runAsync(
+    `UPDATE receipts SET cloud_sync_status = 'synced' WHERE id = ?`,
+    [id],
+  );
+}
+
+export async function listPendingReceiptDeletions(db: Db): Promise<{ receiptId: string; ownerUserId: string }[]> {
+  const rows = await db.getAllAsync<{ receipt_id: string; owner_user_id: string }>(
+    'SELECT receipt_id, owner_user_id FROM receipt_sync_deletions ORDER BY receipt_id',
+    [],
+  );
+  return rows.map((row) => ({ receiptId: row.receipt_id, ownerUserId: row.owner_user_id }));
+}
+
+export async function clearPendingReceiptDeletion(db: Db, id: string): Promise<void> {
+  await db.runAsync('DELETE FROM receipt_sync_deletions WHERE receipt_id = ?', [id]);
+}
+
 export async function deleteAllReceipts(db: Db): Promise<void> {
   await db.withTransactionAsync(async () => {
+    const cloudReceipts = await db.getAllAsync<{ id: string; owner_user_id: string }>(
+      `SELECT id, owner_user_id FROM receipts
+        WHERE owner_user_id IS NOT NULL AND cloud_sync_status != 'local_only'`,
+      [],
+    );
+    for (const receipt of cloudReceipts) {
+      await db.runAsync(
+        'INSERT OR REPLACE INTO receipt_sync_deletions (receipt_id, owner_user_id) VALUES (?, ?)',
+        [receipt.id, receipt.owner_user_id],
+      );
+    }
     await db.runAsync('DELETE FROM receipt_items', []);
     await db.runAsync('DELETE FROM vat_lines', []);
     await db.runAsync('DELETE FROM receipts', []);
   });
 }
 
-export async function countReceipts(db: Db): Promise<number> {
-  const row = await db.getFirstAsync<{ n: number }>('SELECT COUNT(*) AS n FROM receipts', []);
+export async function countReceipts(db: Db, ownerUserId?: string | null): Promise<number> {
+  const where = ownerUserId === undefined
+    ? ''
+    : ownerUserId === null
+      ? ' WHERE owner_user_id IS NULL'
+      : ' WHERE owner_user_id = ?';
+  const row = await db.getFirstAsync<{ n: number }>(
+    `SELECT COUNT(*) AS n FROM receipts${where}`,
+    ownerUserId !== undefined && ownerUserId !== null ? [ownerUserId] : [],
+  );
+  return row?.n ?? 0;
+}
+
+export async function countUnassignedReceipts(db: Db): Promise<number> {
+  const row = await db.getFirstAsync<{ n: number }>(
+    'SELECT COUNT(*) AS n FROM receipts WHERE owner_user_id IS NULL',
+    [],
+  );
   return row?.n ?? 0;
 }

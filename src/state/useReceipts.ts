@@ -38,15 +38,25 @@ function useAsync<T>(requestKey: string, load: (() => Promise<T>) | null, errorT
 }
 
 export function useReceiptList(filter: ListFilter): AsyncState<ReceiptSummary[]> {
-  const { db, dataVersion } = useApp();
-  const key = JSON.stringify(filter);
-  return useAsync(`list|${key}|${dataVersion}`, () => listReceipts(db, filter), 'Could not load receipts.');
+  const { db, dataVersion, session } = useApp();
+  const scopedFilter = session ? { ...filter, ownerUserId: session.user.id } : filter;
+  const key = JSON.stringify(scopedFilter);
+  return useAsync(`list|${key}|${dataVersion}`, () => listReceipts(db, scopedFilter), 'Could not load receipts.');
 }
 
 export function useReceipt(id: string | undefined): AsyncState<Receipt> {
-  const { db, dataVersion } = useApp();
+  const { db, dataVersion, session } = useApp();
   // getReceipt resolves null for a missing receipt; data is null until loaded either way.
-  const res = useAsync<Receipt | null>(`one|${id}|${dataVersion}`, id ? () => getReceipt(db, id) : null, 'Could not load the receipt.') as AsyncState<Receipt>;
+  const res = useAsync<Receipt | null>(
+    `one|${id}|${session?.user.id ?? ''}|${dataVersion}`,
+    id
+      ? async () => {
+          const receipt = await getReceipt(db, id);
+          return session && receipt?.ownerUserId !== session.user.id ? null : receipt;
+        }
+      : null,
+    'Could not load the receipt.',
+  ) as AsyncState<Receipt>;
   if (!res.loading && !res.error && id && res.data === null) return { ...res, error: 'This receipt no longer exists.' };
   return res;
 }
