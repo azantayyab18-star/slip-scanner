@@ -39,6 +39,7 @@ function Navigator() {
   } = useApp();
   const segments = useSegments();
   const currentRoute = segments[0];
+  const needsOrgSetup = accountType === 'organization_admin' && !organizationId;
   useEffect(() => {
     if (settingsLoaded) SplashScreen.hideAsync().catch(() => {});
   }, [settingsLoaded]);
@@ -49,7 +50,7 @@ function Navigator() {
       return;
     }
     if (!organizationLoaded) return;
-    if (accountType === 'organization_admin' && !organizationId) {
+    if (needsOrgSetup) {
       if (currentRoute !== 'org-create') router.replace('/org-create');
       return;
     }
@@ -67,6 +68,7 @@ function Navigator() {
     organizationLoaded,
     organizationId,
     accountType,
+    needsOrgSetup,
     settings.receiptSyncConsent,
     currentRoute,
   ]);
@@ -74,13 +76,13 @@ function Navigator() {
   const routingToOrganization = Boolean(
     session &&
       organizationLoaded &&
-      accountType === 'organization_admin' &&
-      !organizationId &&
+    needsOrgSetup &&
       currentRoute !== 'org-create',
   );
   const routingToReceiptConsent = Boolean(
     session &&
       organizationLoaded &&
+    !needsOrgSetup &&
       settings.receiptSyncConsent === 'pending' &&
       currentRoute !== 'sync-local',
   );
