@@ -8,6 +8,7 @@ import { formatMoney } from '@/domain/money';
 import { DEFAULT_SETTINGS, loadSettings, saveSetting, type AppSettings } from '@/db/settings';
 import type { Db } from '@/db/schema';
 import { requireSupabase, supabase } from '@/services/supabase';
+import { isSupportedTokenType, parseAuthLink } from '@/services/authLink';
 import { syncPendingReceiptChanges } from '@/services/receiptSync';
 
 interface AppState {
@@ -90,7 +91,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   );
 
   const loadOrganization = useCallback(
-    async (authSession: Session) => {
+    async (userId: string) => {
       const client = supabase;
       if (!client) return;
 
@@ -101,13 +102,13 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         const { data: membership, error: membershipError } = await client
           .from('organization_members')
           .select('organization_id, role')
-          .eq('user_id', authSession.user.id)
+          .eq('user_id', userId)
           .maybeSingle();
         if (membershipError) throw membershipError;
 
         if (!membership) {
           await updateOrganizationContext(null, null);
-          await saveSetting(db, 'userId', authSession.user.id);
+          await saveSetting(db, 'userId', userId);
           return;
         }
 
@@ -121,13 +122,11 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
           membership.organization_id,
           membership.role,
           organization.name,
-          authSession.user.id,
+          userId,
         );
-        await saveSetting(db, 'userId', authSession.user.id);
+        await saveSetting(db, 'userId', userId);
       } catch (error) {
         setAuthError((error as Error).message || 'Could not load organization access.');
-      } finally {
-        setOrganizationLoaded(true);
       }
     },
     [db, updateOrganizationContext],
@@ -164,7 +163,6 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         setOrganizationId(null);
         setOrganizationName(null);
         setOrganizationRole(null);
-        void loadOrganization(nextSession);
       } else {
         setOrganizationId(null);
         setOrganizationName(null);
@@ -191,36 +189,29 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
 
     const handleAuthCallback = async (url: string) => {
       try {
-        const query = new URLSearchParams(url.split('?')[1]?.split('#')[0] ?? '');
-        const hash = new URLSearchParams(url.split('#')[1] ?? '');
-        const errorDescription = query.get('error_description') ?? hash.get('error_description');
-        if (errorDescription) throw new Error(errorDescription);
-
-        const code = query.get('code');
-        if (code) {
-          const { error } = await requireSupabase().auth.exchangeCodeForSession(code);
+        const link = parseAuthLink(url);
+        if (link.kind === 'error') throw new Error(link.message);
+        if (link.kind === 'code') {
+          const { error } = await requireSupabase().auth.exchangeCodeForSession(link.code);
           if (error) throw error;
           return;
         }
-
-        const tokenHash = query.get('token_hash') ?? hash.get('token_hash');
-        const type = query.get('type') ?? hash.get('type');
-        if (tokenHash) {
-          if (type === 'signup' || type === 'invite' || type === 'magiclink' || type === 'recovery' || type === 'email_change' || type === 'email') {
-            const { error } = await requireSupabase().auth.verifyOtp({ token_hash: tokenHash, type });
+        if (link.kind === 'token_hash') {
+          if (isSupportedTokenType(link.type)) {
+            const { error } = await requireSupabase().auth.verifyOtp({
+              token_hash: link.tokenHash,
+              type: link.type,
+            });
             if (error) throw error;
           } else {
             throw new Error('The sign-in link has an unsupported verification type.');
           }
           return;
         }
-
-        const accessToken = hash.get('access_token');
-        const refreshToken = hash.get('refresh_token');
-        if (accessToken && refreshToken) {
+        if (link.kind === 'session_tokens') {
           const { error } = await requireSupabase().auth.setSession({
-            access_token: accessToken,
-            refresh_token: refreshToken,
+            access_token: link.accessToken,
+            refresh_token: link.refreshToken,
           });
           if (error) throw error;
         }
@@ -243,7 +234,20 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       authListener.subscription.unsubscribe();
       linkSubscription.remove();
     };
-  }, [db, loadOrganization, settingsLoaded, updateOrganizationContext]);
+  }, [db, settingsLoaded, updateOrganizationContext]);
+
+  const sessionUserId = session?.user.id ?? null;
+  useEffect(() => {
+    if (!settingsLoaded || !sessionUserId) return;
+    let active = true;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Start the Supabase lookup after the auth callback has returned.
+    void loadOrganization(sessionUserId).finally(() => {
+      if (active) setOrganizationLoaded(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, [loadOrganization, sessionUserId, settingsLoaded]);
 
   const syncReceipts = useCallback(async () => {
     if (!session) throw new Error('Sign in before syncing receipts.');
@@ -342,6 +346,17 @@ export function useMoney() {
   return useCallback((value: number, currency: string) => formatMoney(value, currency, locale), [locale]);
 }
 
+/**
+ * Dynamic, scheme-aware email redirect URL.
+ *
+ * - Inside Expo Go this yields the current dev session's URL,
+ *   e.g. `exp://<lan-ip>:8081/--/auth/callback` (regenerates with the
+ *   host machine's IP — never hardcoded).
+ * - In a dev/production build it yields `receiptly://auth/callback`
+ *   (the app scheme declared in app.json).
+ */
+const APP_SCHEME = 'receiptly';
+
 export function authRedirectUrl(): string {
-  return ExpoLinking.createURL('auth/callback');
+  return ExpoLinking.createURL('auth/callback', { scheme: APP_SCHEME });
 }

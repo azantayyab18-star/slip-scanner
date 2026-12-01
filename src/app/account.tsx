@@ -6,6 +6,7 @@ import { Chip, Field } from '@/components/ui/Controls';
 import { Notice } from '@/components/ui/Feedback';
 import { Screen, Header } from '@/components/ui/Screen';
 import { authRedirectUrl, useApp } from '@/state/AppState';
+import { formatResendFailure, resolveSignUpOutcome } from '@/services/signUpOutcome';
 import { requireSupabase, supabaseConfigured } from '@/services/supabase';
 import { spacing } from '@/theme/tokens';
 
@@ -21,6 +22,30 @@ export default function Account() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+
+  const requestPasswordReset = async () => {
+    setError(null);
+    setMessage(null);
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail || !normalizedEmail.includes('@')) {
+      setError('Enter a valid email address.');
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const client = requireSupabase();
+      const { error: resetError } = await client.auth.resetPasswordForEmail(normalizedEmail, {
+        redirectTo: authRedirectUrl(),
+      });
+      if (resetError) throw resetError;
+      setMessage('Check your email for a password reset link, then open it on this device.');
+    } catch (resetFailure) {
+      setError((resetFailure as Error).message || 'Could not send the password reset email.');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const submit = async () => {
     setError(null);
@@ -51,7 +76,23 @@ export default function Account() {
           },
         });
         if (signUpError) throw signUpError;
-        if (!data.session) {
+        const outcome = resolveSignUpOutcome({
+          email: normalizedEmail,
+          session: data.session,
+          error: null,
+          identities: data.user?.identities,
+        });
+        if (outcome.kind === 'resend') {
+          const { error: resendError } = await client.auth.resend({
+            type: 'signup',
+            email: outcome.email,
+            options: { emailRedirectTo: authRedirectUrl() },
+          });
+          if (resendError) throw new Error(formatResendFailure(resendError));
+          setMessage(
+            'If this email still needs confirmation, a fresh link is on its way. If you have already confirmed it, sign in instead.',
+          );
+        } else if (outcome.kind === 'check-email') {
           setMessage('Check your email to confirm your account, then return to the app using the confirmation link.');
         }
       }
@@ -118,6 +159,15 @@ export default function Account() {
             disabled={!supabaseConfigured}
             onPress={() => void submit()}
           />
+          {mode === 'sign-in' ? (
+            <Button
+              label="Forgot password?"
+              variant="ghost"
+              loading={busy}
+              disabled={!supabaseConfigured}
+              onPress={() => void requestPasswordReset()}
+            />
+          ) : null}
         </>
       )}
     </Screen>

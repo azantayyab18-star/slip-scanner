@@ -9,10 +9,12 @@ import * as SplashScreen from 'expo-splash-screen';
 import { SQLiteProvider } from 'expo-sqlite';
 import { StatusBar } from 'expo-status-bar';
 import { Suspense, useEffect } from 'react';
-import { View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { BrandSplash } from '@/components/BrandSplash';
 import { APP_CONFIG } from '@/config/app';
+import { LoadingState } from '@/components/ui/Feedback';
+import { Screen } from '@/components/ui/Screen';
 import { migrate, type Db } from '@/db/schema';
 import { AppStateProvider, useApp } from '@/state/AppState';
 import { supabaseConfigured } from '@/services/supabase';
@@ -20,6 +22,10 @@ import { colors } from '@/theme/tokens';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 SplashScreen.setOptions({ duration: 300, fade: true });
+
+export const unstable_settings = {
+  anchor: '(tabs)',
+};
 
 function Navigator() {
   const {
@@ -78,34 +84,54 @@ function Navigator() {
       settings.receiptSyncConsent === 'pending' &&
       currentRoute !== 'sync-local',
   );
-  if (
+  const isLoading = Boolean(
     !settingsLoaded ||
     authLoading ||
     (session && !organizationLoaded) ||
     routingToAccount ||
     routingToOrganization ||
-    routingToReceiptConsent
-  ) {
-    return <View style={{ flex: 1, backgroundColor: colors.bg }} />;
-  }
+    routingToReceiptConsent,
+  );
+  const loadingLabel = !settingsLoaded
+    ? 'Loading your settings…'
+    : authLoading
+      ? 'Checking your sign-in…'
+      : session && !organizationLoaded
+        ? 'Loading organisation access…'
+        : routingToAccount
+          ? 'Opening sign in…'
+          : routingToOrganization
+            ? 'Opening organisation setup…'
+            : routingToReceiptConsent
+              ? 'Opening receipt sync…'
+              : 'Opening your account…';
   return (
-    <BrandSplash>
-      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg }, animation: 'slide_from_right' }}>
-        <Stack.Screen name="account" options={{ gestureEnabled: false }} />
-        <Stack.Screen name="auth/callback" options={{ gestureEnabled: false }} />
-        <Stack.Screen name="(tabs)" />
-        <Stack.Screen name="onboarding" options={{ animation: 'fade', gestureEnabled: false }} />
-        <Stack.Screen name="scan" options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }} />
-        <Stack.Screen name="process" options={{ gestureEnabled: false, animation: 'fade' }} />
-        <Stack.Screen name="review" />
-        <Stack.Screen name="receipt/[id]" />
-        <Stack.Screen name="org-create" options={{ presentation: 'fullScreenModal' }} />
-        <Stack.Screen name="org-join" options={{ presentation: 'fullScreenModal' }} />
-        <Stack.Screen name="org-members" options={{ presentation: 'modal' }} />
-        <Stack.Screen name="org-receipts" options={{ presentation: 'modal' }} />
-        <Stack.Screen name="sync-local" options={{ gestureEnabled: false }} />
-      </Stack>
-    </BrandSplash>
+    <View style={{ flex: 1 }}>
+      <BrandSplash>
+        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg }, animation: 'slide_from_right' }}>
+          <Stack.Screen name="account" options={{ gestureEnabled: false }} />
+          <Stack.Screen name="auth/callback" options={{ gestureEnabled: false }} />
+          <Stack.Screen name="(tabs)" />
+          <Stack.Screen name="onboarding" options={{ animation: 'fade', gestureEnabled: false }} />
+          <Stack.Screen name="scan" options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }} />
+          <Stack.Screen name="process" options={{ gestureEnabled: false, animation: 'fade' }} />
+          <Stack.Screen name="review" />
+          <Stack.Screen name="receipt/[id]" />
+          <Stack.Screen name="org-create" options={{ presentation: 'fullScreenModal' }} />
+          <Stack.Screen name="org-join" options={{ presentation: 'fullScreenModal' }} />
+          <Stack.Screen name="org-members" options={{ presentation: 'modal' }} />
+          <Stack.Screen name="org-receipts" options={{ presentation: 'modal' }} />
+          <Stack.Screen name="sync-local" options={{ gestureEnabled: false }} />
+        </Stack>
+      </BrandSplash>
+      {isLoading ? (
+        <View style={StyleSheet.absoluteFill} pointerEvents="auto">
+          <Screen scroll={false}>
+            <LoadingState label={loadingLabel} />
+          </Screen>
+        </View>
+      ) : null}
+    </View>
   );
 }
 

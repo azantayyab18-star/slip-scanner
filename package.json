@@ -61,7 +61,8 @@
         "preset": "jest-expo/node",
         "testMatch": [
           "<rootDir>/src/domain/**/*.test.ts",
-          "<rootDir>/src/db/**/*.test.ts"
+          "<rootDir>/src/db/**/*.test.ts",
+          "<rootDir>/src/services/**/*.test.ts"
         ],
         "moduleNameMapper": {
           "^@/(.*)$": "<rootDir>/src/$1"

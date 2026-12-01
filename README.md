@@ -67,7 +67,7 @@ The app supports individual accounts and organisation administrators. Admins cre
 1. Create a Supabase project.
 2. In the Supabase SQL Editor, run [`supabase/migrations/20261129000000_organization_accounts_and_receipts.sql`](./supabase/migrations/20261129000000_organization_accounts_and_receipts.sql). It creates the organization, membership, invitation and receipt tables with row-level security policies.
 3. Keep email confirmation enabled. The database refuses to create an organisation or accept an invitation until the account email is confirmed.
-4. In **Authentication → URL Configuration**, allow the app callback `receiptly://auth/callback`. Add the Expo development callback URL shown by the development build when testing sign-up locally.
+4. In **Authentication → URL Configuration → Redirect URLs**, add the exact app callback `receiptly://auth/callback`. For Expo Go development, also allow the development callback URL used by that session; it can change when the development host changes. Do not use the Render AI service URL as the app callback: Render hosts the AI API, while Supabase email links should open the Receiptly app. The **Site URL** is only Supabase's fallback when no allowed redirect is supplied; replace `http://localhost:3000` with a production HTTPS webpage you control if you have one.
 5. Add these variables to the local `.env` file and to the EAS `production` environment for production builds:
 
    ```dotenv
@@ -76,7 +76,9 @@ The app supports individual accounts and organisation administrators. Admins cre
    ```
 
    The publishable key is intended for the app. **Never** add the Supabase service-role key to an `EXPO_PUBLIC_` variable or the mobile build.
-6. Configure Supabase Auth email delivery with a production SMTP provider. Default test email delivery is rate-limited and is not suitable for production.
+6. Configure Supabase Auth email delivery with a production SMTP provider. Default test email delivery is rate-limited and is not suitable for production. Supabase also rate-limits repeated confirmation emails, so wait for the configured resend interval before requesting another one.
+
+The app requests `receiptly://auth/callback` for signup confirmation, confirmation resends, and password resets. If an email opens a `localhost` page, check the allowed Redirect URLs and the confirmation email template (it should use Supabase's `{{ .ConfirmationURL }}`); links already sent before fixing the settings may still use the old redirect or be expired. Request a fresh link after updating settings and installing a current app build.
 
 ### Email invitations
 

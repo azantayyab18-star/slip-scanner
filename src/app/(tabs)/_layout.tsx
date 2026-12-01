@@ -11,8 +11,9 @@ const tab = (name: IconName, active: IconName) =>
   };
 
 export default function TabsLayout() {
-  const { settings } = useApp();
+  const { settings, settingsLoaded } = useApp();
   const insets = useSafeAreaInsets();
+  if (!settingsLoaded) return null;
   if (!settings.onboardingComplete) return <Redirect href="/onboarding" />;
   return (
     <Tabs

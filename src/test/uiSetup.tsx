@@ -63,6 +63,7 @@ jest.mock('@/services/supabase', () => {
       getSession: jest.fn(async () => ({ data: { session }, error: null })),
       signInWithPassword: jest.fn(async () => ({ data: { session }, error: null })),
       signUp: jest.fn(async () => ({ data: { session }, error: null })),
+      resend: jest.fn(async () => ({ error: null })),
       signOut: jest.fn(async () => ({ error: null })),
       exchangeCodeForSession: jest.fn(async () => ({ error: null })),
       verifyOtp: jest.fn(async () => ({ error: null })),

@@ -85,6 +85,7 @@ const supabaseKey = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 export const supabase: SupabaseClient<Database> | null = supabaseUrl && supabaseKey
   ? createClient<Database>(supabaseUrl, supabaseKey, {
       auth: {
+        flowType: 'pkce',
         storage: AsyncStorage,
         autoRefreshToken: true,
         persistSession: true,
