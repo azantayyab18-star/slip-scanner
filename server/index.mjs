@@ -24,10 +24,10 @@ const FALLBACK_MODEL = process.env.GEMINI_FALLBACK_MODEL ?? 'gemini-flash-lite-l
 const CLIENT_TOKEN = process.env.RECEIPTLY_CLIENT_TOKEN || '';
 const SUPABASE_URL = (process.env.SUPABASE_URL || '').replace(/\/$/, '');
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
-const RESEND_API_KEY = process.env.RESEND_API_KEY || '';
+const BREVO_API_KEY = process.env.BREVO_API_KEY || '';
 const INVITE_FROM_EMAIL = process.env.INVITE_FROM_EMAIL || '';
 const INVITE_APP_URL = process.env.RECEIPTLY_INVITE_URL || 'receiptly://account';
-const INVITATIONS_READY = Boolean(SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY && RESEND_API_KEY && INVITE_FROM_EMAIL);
+const INVITATIONS_READY = Boolean(SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY && BREVO_API_KEY && INVITE_FROM_EMAIL);
 const MAX_BODY = 64 * 1024;
 const RATE_PER_MIN = Number(process.env.RATE_PER_MIN || 20);
 
@@ -202,20 +202,22 @@ async function sendInvitationEmail(email, organizationName) {
   const org = escapeHtml(organizationName);
   const recipient = escapeHtml(email);
   const link = escapeHtml(appUrl.toString());
+  const fromEmail = INVITE_FROM_EMAIL.match(/<([^>]+)>/)?.[1]?.trim() || INVITE_FROM_EMAIL.trim();
   let response;
   try {
-    response = await fetch('https://api.resend.com/emails', {
+    response = await fetch('https://api.brevo.com/v3/smtp/email', {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${RESEND_API_KEY}`,
+        'api-key': BREVO_API_KEY,
         'Content-Type': 'application/json',
+        accept: 'application/json',
       },
       body: JSON.stringify({
-        from: INVITE_FROM_EMAIL,
-        to: [email],
+        sender: { name: 'Receiptly', email: fromEmail },
+        to: [{ email }],
         subject: `Invitation to join ${organizationName.replace(/[\r\n]/g, ' ')} on Receiptly`,
-        text: `You have been invited to join ${organizationName} on Receiptly. Open ${appUrl.toString()} and sign in or create an account using ${email}.`,
-        html: `<p>You have been invited to join <strong>${org}</strong> on Receiptly.</p><p><a href="${link}">Open Receiptly</a>, then sign in or create an account using ${recipient}.</p><p>Receipt details shared by team members are visible to the organisation's administrators. Receipt photos stay on each member's device.</p>`,
+        htmlContent: `<p>You have been invited to join <strong>${org}</strong> on Receiptly.</p><p><a href="${link}">Open Receiptly</a>, then sign in or create an account using ${recipient}.</p><p>Receipt details shared by team members are visible to the organisation's administrators. Receipt photos stay on each member's device.</p>`,
+        textContent: `You have been invited to join ${organizationName} on Receiptly. Open ${appUrl.toString()} and sign in or create an account using ${email}.`,
       }),
       signal: AbortSignal.timeout(10_000),
     });
@@ -224,7 +226,7 @@ async function sendInvitationEmail(email, organizationName) {
   }
   if (!response.ok) {
     const text = await response.text().catch(() => '');
-    console.error('Resend failed:', response.status, text.slice(0, 300));
+    console.error('Brevo failed:', response.status, text.slice(0, 300));
     throw Object.assign(new Error('Invitation email could not be sent'), { status: 502 });
   }
 }

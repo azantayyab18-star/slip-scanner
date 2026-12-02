@@ -87,12 +87,12 @@ The existing Render backend sends invitations. Configure these server-only Rende
 ```text
 SUPABASE_URL
 SUPABASE_SERVICE_ROLE_KEY
-RESEND_API_KEY
+BREVO_API_KEY
 INVITE_FROM_EMAIL
 RECEIPTLY_INVITE_URL=receiptly://account
 ```
 
-Verify the sender domain with Resend. The backend validates the caller's Supabase access token and admin membership before creating an invitation; the service-role key stays on the server. `RECEIPTLY_CLIENT_TOKEN` and `EXPO_PUBLIC_AI_TOKEN` must match if the backend token check is enabled. Set `EXPO_PUBLIC_AI_BACKEND_URL` to the HTTPS Render URL in the app's EAS environment so admins can send invitations.
+Verify the sender domain with Brevo. `INVITE_FROM_EMAIL` may be a plain address such as `name@example.com` or use the `Name <name@example.com>` form. The backend validates the caller's Supabase access token and admin membership before creating an invitation; the service-role key stays on the server. `RECEIPTLY_CLIENT_TOKEN` and `EXPO_PUBLIC_AI_TOKEN` must match if the backend token check is enabled. Set `EXPO_PUBLIC_AI_BACKEND_URL` to the HTTPS Render URL in the app's EAS environment so admins can send invitations.
 
 For local development, copy `.env.example` to `.env`, fill in the values, and run `npm run ai-server`. The `.env` file is gitignored. Server-only values must never be copied into EAS app variables.
 
