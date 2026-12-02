@@ -10,6 +10,7 @@ import { Button, IconButton } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Divider } from '@/components/ui/Controls';
 import { ErrorState, LoadingState } from '@/components/ui/Feedback';
+import { Icon } from '@/components/ui/Icon';
 import { Header, Screen, SectionTitle } from '@/components/ui/Screen';
 import { deleteReceipt } from '@/db/receipts';
 import { formatRate } from '@/domain/money';
@@ -17,7 +18,7 @@ import { validateReceipt } from '@/domain/validate';
 import { deleteReceiptImage, imageExists } from '@/services/images';
 import { useApp, useMoney } from '@/state/AppState';
 import { useReceipt } from '@/state/useReceipts';
-import { colors, spacing, type as typeScale } from '@/theme/tokens';
+import { colors, radius, spacing, type as typeScale } from '@/theme/tokens';
 
 const SOURCE_LABEL = { ocr: 'Scanned on device', ocr_ai: 'Scanned, with AI assistance', manual: 'Entered manually' } as const;
 
@@ -75,9 +76,12 @@ export default function ReceiptDetails() {
       />
 
       <Card>
-        <AppText variant="overline" tone="muted">
-          TOTAL PAID
-        </AppText>
+        <View style={styles.totalHead}>
+          <AppText variant="overline" tone="muted">
+            TOTAL PAID
+          </AppText>
+          <Icon name="wallet-outline" size={18} color={colors.accentInk} />
+        </View>
         <AppText style={[typeScale.amount, { marginTop: spacing.xs }]}>{fmt(r.total)}</AppText>
         {r.discount ? (
           <AppText variant="label" tone="accent" style={{ marginTop: 2 }}>
@@ -179,7 +183,7 @@ export default function ReceiptDetails() {
         {r.updatedAt !== r.createdAt ? ` · Edited ${new Date(r.updatedAt).toLocaleString('en-IE')}` : ''}
       </AppText>
 
-      <Button label="Delete receipt" icon="trash-outline" variant="danger" loading={deleting} onPress={confirmDelete} />
+      <Button label="Delete receipt" icon="trash-outline" variant="danger" size="lg" loading={deleting} onPress={confirmDelete} />
 
       <Modal visible={viewer} animationType="fade" onRequestClose={() => setViewer(false)} statusBarTranslucent>
         <SafeAreaView style={{ flex: 1, backgroundColor: colors.camera }}>
@@ -212,6 +216,7 @@ function Line({ label, value, detail, strong }: { label: string; value: string; 
 }
 
 const styles = StyleSheet.create({
+  totalHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   vatRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -220,6 +225,14 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth * 2,
     borderTopColor: colors.border,
   },
-  line: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingHorizontal: spacing.lg, paddingVertical: spacing.md, minHeight: 52 },
-  imageHint: { position: 'absolute', right: spacing.md, bottom: spacing.md, backgroundColor: colors.scrim, borderRadius: 999, paddingHorizontal: spacing.sm, paddingVertical: 4 },
+  line: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingHorizontal: spacing.lg, paddingVertical: spacing.md, minHeight: 56 },
+  imageHint: {
+    position: 'absolute',
+    right: spacing.md,
+    bottom: spacing.md,
+    backgroundColor: colors.scrim,
+    borderRadius: radius.pill,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 4,
+  },
 });
