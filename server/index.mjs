@@ -189,6 +189,7 @@ async function supabaseAdmin(path, options = {}) {
     }
   }
   if (!response.ok) {
+    console.error('Supabase failed:', options.method || 'GET', path.split('?')[0], response.status, text.slice(0, 300));
     const err = Object.assign(new Error('Supabase request failed'), { status: response.status });
     throw err;
   }
@@ -221,7 +222,11 @@ async function sendInvitationEmail(email, organizationName) {
   } catch {
     throw Object.assign(new Error('Invitation email could not be sent'), { status: 502 });
   }
-  if (!response.ok) throw Object.assign(new Error('Invitation email could not be sent'), { status: 502 });
+  if (!response.ok) {
+    const text = await response.text().catch(() => '');
+    console.error('Resend failed:', response.status, text.slice(0, 300));
+    throw Object.assign(new Error('Invitation email could not be sent'), { status: 502 });
+  }
 }
 
 async function inviteOrganizationMember(req, body) {

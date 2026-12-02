@@ -81,7 +81,6 @@ export default function OrganizationMembers() {
       return;
     }
     setBusy(true);
-    setLoading(true);
     setError(null);
     setMessage(null);
     try {
@@ -117,7 +116,6 @@ export default function OrganizationMembers() {
         onPress: () => {
           void (async () => {
             setBusy(true);
-            setLoading(true);
             setError(null);
             try {
               const { error: removeError } = await requireSupabase().rpc('remove_organization_member', {
