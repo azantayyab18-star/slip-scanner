@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
-import { FlatList, RefreshControl, View } from 'react-native';
+import { FlatList, RefreshControl, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppText } from '@/components/ui/AppText';
 import { Card } from '@/components/ui/Card';
 import { EmptyState, ErrorState, LoadingState, Notice } from '@/components/ui/Feedback';
-import { Header } from '@/components/ui/Screen';
+import { Icon } from '@/components/ui/Icon';
+import { Header, Screen } from '@/components/ui/Screen';
 import { listSharedReceipts, type SharedReceipt } from '@/services/receiptSync';
 import { useApp, useMoney } from '@/state/AppState';
-import { colors, spacing } from '@/theme/tokens';
+import { colors, radius, spacing } from '@/theme/tokens';
 
 export default function OrganizationReceipts() {
   const { organizationId, organizationName, organizationRole } = useApp();
@@ -41,12 +42,10 @@ export default function OrganizationReceipts() {
 
   if (organizationRole !== 'admin' || !organizationId) {
     return (
-      <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }}>
-        <View style={{ padding: spacing.xl, gap: spacing.lg }}>
-          <Header title="Team receipts" back />
-          <Notice tone="warning">Only an organisation administrator can view team receipts.</Notice>
-        </View>
-      </SafeAreaView>
+      <Screen>
+        <Header title="Team receipts" back />
+        <Notice tone="warning">Only an organisation administrator can view team receipts.</Notice>
+      </Screen>
     );
   }
 
@@ -55,10 +54,10 @@ export default function OrganizationReceipts() {
       <FlatList
         data={receipts}
         keyExtractor={(receipt) => receipt.id}
-        contentContainerStyle={{ paddingHorizontal: spacing.xl, paddingBottom: spacing.xxxl, gap: spacing.md }}
+        contentContainerStyle={styles.listContent}
         refreshControl={<RefreshControl refreshing={loading} onRefresh={refresh} tintColor={colors.accent} />}
         ListHeaderComponent={
-          <View style={{ gap: spacing.md }}>
+          <View style={styles.listHeader}>
             <Header title="Team receipts" subtitle={organizationName ?? 'Organisation'} back />
             <AppText variant="caption" tone="muted">
               Receipt details synced by members. Receipt photos and raw OCR text remain on each member’s device.
@@ -69,21 +68,28 @@ export default function OrganizationReceipts() {
         }
         renderItem={({ item }) => (
           <Card>
-            <View style={{ gap: spacing.xs }}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: spacing.md }}>
-                <AppText variant="bodyStrong" style={{ flex: 1 }} numberOfLines={2}>
-                  {item.payload.merchant || 'Unknown merchant'}
-                </AppText>
-                <AppText variant="bodyStrong">{money(item.payload.total, item.payload.currency)}</AppText>
+            <View style={styles.row}>
+              <View style={styles.badge}>
+                <Icon name="receipt-outline" size={18} color={colors.accentInk} />
               </View>
-              <AppText variant="caption" tone="muted">
-                {item.ownerEmail} · {item.payload.date ?? new Date(item.createdAt).toLocaleDateString()}
-              </AppText>
-              {item.payload.items.length ? (
-                <AppText variant="caption" tone="subtle" numberOfLines={2}>
-                  {item.payload.items.map((receiptItem) => receiptItem.description).join(' · ')}
+              <View style={styles.rowBody}>
+                <View style={styles.titleRow}>
+                  <AppText variant="bodyStrong" style={{ flex: 1 }} numberOfLines={2}>
+                    {item.payload.merchant || 'Unknown merchant'}
+                  </AppText>
+                  <AppText variant="heading" style={{ fontVariant: ['tabular-nums'] }}>
+                    {money(item.payload.total, item.payload.currency)}
+                  </AppText>
+                </View>
+                <AppText variant="caption" tone="muted">
+                  {item.ownerEmail} · {item.payload.date ?? new Date(item.createdAt).toLocaleDateString()}
                 </AppText>
-              ) : null}
+                {item.payload.items.length ? (
+                  <AppText variant="caption" tone="subtle" numberOfLines={2}>
+                    {item.payload.items.map((receiptItem) => receiptItem.description).join(' · ')}
+                  </AppText>
+                ) : null}
+              </View>
             </View>
           </Card>
         )}
@@ -102,3 +108,19 @@ export default function OrganizationReceipts() {
     </SafeAreaView>
   );
 }
+
+const styles = StyleSheet.create({
+  listContent: { paddingHorizontal: spacing.xl, paddingTop: spacing.sm, paddingBottom: spacing.huge, gap: spacing.md },
+  listHeader: { gap: spacing.lg, paddingBottom: spacing.xs },
+  row: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md, minHeight: 56 },
+  badge: {
+    width: 40,
+    height: 40,
+    borderRadius: radius.md,
+    backgroundColor: colors.accentSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rowBody: { flex: 1, gap: spacing.xs },
+  titleRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md },
+});
