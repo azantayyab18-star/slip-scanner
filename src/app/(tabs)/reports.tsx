@@ -14,7 +14,7 @@ import type { VatStatus } from '@/domain/types';
 import { useApp, useMoney } from '@/state/AppState';
 import { useReceiptList } from '@/state/useReceipts';
 import { useStartScan } from '@/state/useStartScan';
-import { colors, spacing, type as typeScale } from '@/theme/tokens';
+import { colors, radius, spacing, type as typeScale } from '@/theme/tokens';
 
 export default function Reports() {
   const { start: startScan } = useStartScan();
@@ -68,18 +68,24 @@ export default function Reports() {
 
           <View style={styles.tiles}>
             <Card style={styles.tile}>
-              <AppText variant="caption" tone="muted">
-                Spending
-              </AppText>
+              <View style={styles.tileHead}>
+                <AppText variant="caption" tone="muted">
+                  Spending
+                </AppText>
+                <Icon name="wallet-outline" size={16} color={colors.accentInk} />
+              </View>
               <AppText style={[typeScale.title, { fontVariant: ['tabular-nums'] }]}>{fmt(view.summary.spending)}</AppText>
               <AppText variant="caption" tone="muted">
                 {view.summary.count} receipt{view.summary.count === 1 ? '' : 's'}
               </AppText>
             </Card>
             <Card style={styles.tile}>
-              <AppText variant="caption" tone="muted">
-                VAT identified
-              </AppText>
+              <View style={styles.tileHead}>
+                <AppText variant="caption" tone="muted">
+                  VAT identified
+                </AppText>
+                <Icon name="pricetag-outline" size={16} color={colors.accentInk} />
+              </View>
               <AppText style={[typeScale.title, { fontVariant: ['tabular-nums'] }]}>{fmt(view.summary.vatIdentified)}</AppText>
               <AppText variant="caption" tone="muted">
                 on {view.summary.receiptsWithVat} of {view.summary.count}
@@ -103,7 +109,9 @@ export default function Reports() {
               const b = view.byStatus[s];
               return (
                 <View key={s} style={[styles.statusRow, i > 0 && styles.divider]}>
-                  <Icon name={m.icon} size={18} color={m.fg} />
+                  <View style={[styles.statusIcon, { backgroundColor: m.bg }]}>
+                    <Icon name={m.icon} size={18} color={m.fg} />
+                  </View>
                   <View style={{ flex: 1 }}>
                     <AppText variant="bodyStrong">{m.label}</AppText>
                     <AppText variant="caption" tone="muted">
@@ -151,6 +159,14 @@ export default function Reports() {
 const styles = StyleSheet.create({
   tiles: { flexDirection: 'row', gap: spacing.md },
   tile: { flex: 1, gap: spacing.xs },
-  statusRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingHorizontal: spacing.lg, paddingVertical: spacing.md, minHeight: 56 },
+  tileHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  statusRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingHorizontal: spacing.lg, paddingVertical: spacing.md, minHeight: 60 },
+  statusIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: radius.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   divider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
 });
