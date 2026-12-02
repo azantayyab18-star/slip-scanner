@@ -1,5 +1,5 @@
 import { Redirect, Tabs } from 'expo-router';
-import type { ColorValue } from 'react-native';
+import { StyleSheet, type ColorValue } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon, type IconName } from '@/components/ui/Icon';
 import { useApp } from '@/state/AppState';
@@ -21,13 +21,19 @@ export default function TabsLayout() {
         headerShown: false,
         tabBarActiveTintColor: colors.accent,
         tabBarInactiveTintColor: colors.inkSubtle,
-        tabBarLabelStyle: { fontFamily: fonts.medium, fontSize: 11 },
+        tabBarLabelStyle: { fontFamily: fonts.semibold, fontSize: 11, letterSpacing: 0.1 },
         tabBarStyle: {
           backgroundColor: colors.surface,
+          borderTopWidth: StyleSheet.hairlineWidth,
           borderTopColor: colors.border,
-          height: 58 + Math.max(insets.bottom, 8),
-          paddingTop: 6,
+          height: 64 + Math.max(insets.bottom, 8),
+          paddingTop: 8,
           paddingBottom: Math.max(insets.bottom, 8),
+          shadowColor: colors.ink,
+          shadowOpacity: 0.06,
+          shadowRadius: 12,
+          shadowOffset: { width: 0, height: -2 },
+          elevation: 8,
         },
         sceneStyle: { backgroundColor: colors.bg },
       }}
