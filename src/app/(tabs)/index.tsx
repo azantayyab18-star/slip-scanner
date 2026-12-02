@@ -50,8 +50,8 @@ export default function Home() {
   return (
     <Screen refreshControl={<RefreshControl refreshing={false} onRefresh={reload} tintColor={colors.accent} />}>
       <View style={styles.header}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
-          <BrandMark size={34} />
+        <View style={styles.brandRow}>
+          <BrandMark size={36} />
           <AppText variant="heading">{APP_CONFIG.name}</AppText>
         </View>
       </View>
@@ -91,10 +91,13 @@ export default function Home() {
         <>
           <ChipRow options={PERIODS} value={period} onChange={setPeriod} />
 
-          <Card>
-            <AppText variant="overline" tone="muted">
-              SPENDING · {PERIODS.find((p) => p.key === period)?.label.toUpperCase()}
-            </AppText>
+          <Card tone="accent">
+            <View style={styles.summaryHead}>
+              <AppText variant="overline" tone="muted">
+                SPENDING · {PERIODS.find((p) => p.key === period)?.label.toUpperCase()}
+              </AppText>
+              <Icon name="wallet-outline" size={18} color={colors.accentInk} />
+            </View>
             <AppText style={[typeScale.amount, { marginTop: spacing.xs }]} accessibilityRole="text">
               {money(view.summary.spending, cur)}
             </AppText>
@@ -172,16 +175,18 @@ export default function Home() {
 }
 
 const styles = StyleSheet.create({
-  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', minHeight: 52 },
+  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', minHeight: 56 },
+  brandRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  summaryHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   actions: { flexDirection: 'row', gap: spacing.sm, padding: 0 },
   statRow: {
     flexDirection: 'row',
     marginTop: spacing.lg,
     paddingTop: spacing.md,
     borderTopWidth: StyleSheet.hairlineWidth * 2,
-    borderTopColor: colors.border,
+    borderTopColor: colors.accentBorder,
   },
   stat: { flex: 1, gap: 2 },
-  vline: { width: StyleSheet.hairlineWidth * 2, backgroundColor: colors.border, marginHorizontal: spacing.lg },
+  vline: { width: StyleSheet.hairlineWidth * 2, backgroundColor: colors.accentBorder, marginHorizontal: spacing.lg },
   monthRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: spacing.lg, paddingVertical: spacing.md, gap: spacing.md, minHeight: 56, borderRadius: radius.md },
 });
