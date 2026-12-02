@@ -42,7 +42,7 @@ export function ReceiptRow({ receipt, onPress }: { receipt: ReceiptSummary; onPr
         </View>
       </View>
       <View style={{ alignItems: 'flex-end', gap: 3 }}>
-        <AppText variant="bodyStrong" style={{ fontVariant: ['tabular-nums'] }}>
+        <AppText variant="heading" style={{ fontVariant: ['tabular-nums'] }}>
           {money(receipt.total, receipt.currency)}
         </AppText>
         {vatText ? (
@@ -70,6 +70,8 @@ const styles = StyleSheet.create({
     height: 44,
     borderRadius: radius.md,
     backgroundColor: colors.accentSoft,
+    borderWidth: StyleSheet.hairlineWidth * 2,
+    borderColor: colors.accentBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
