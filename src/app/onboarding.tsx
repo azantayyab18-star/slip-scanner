@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/Button';
 import { Icon, type IconName } from '@/components/ui/Icon';
 import { APP_CONFIG } from '@/config/app';
 import { useApp } from '@/state/AppState';
-import { colors, radius, spacing } from '@/theme/tokens';
+import { colors, radius, shadow, spacing } from '@/theme/tokens';
 
 interface Slide {
   icon: IconName;
@@ -124,21 +124,31 @@ export default function Onboarding() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
-  top: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: spacing.xl, height: 56 },
+  top: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: spacing.xl, height: 60 },
   skip: { minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing.sm },
-  slide: { paddingHorizontal: spacing.xxl, paddingTop: spacing.xxl },
+  slide: { paddingHorizontal: spacing.xxl, paddingTop: spacing.xxxl },
   art: {
-    height: 220,
+    height: 228,
     borderRadius: radius.xl,
     backgroundColor: colors.surface,
     borderWidth: StyleSheet.hairlineWidth * 2,
     borderColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center',
+    ...shadow.card,
   },
-  artInner: { width: 112, height: 112, borderRadius: 56, backgroundColor: colors.accentSoft, alignItems: 'center', justifyContent: 'center' },
-  bottom: { paddingHorizontal: spacing.xl, paddingBottom: spacing.lg, gap: spacing.xl },
-  dots: { flexDirection: 'row', gap: 6, justifyContent: 'center' },
-  dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.borderStrong },
-  dotOn: { width: 20, backgroundColor: colors.accent },
+  artInner: {
+    width: 120,
+    height: 120,
+    borderRadius: 60,
+    backgroundColor: colors.accentSoft,
+    borderWidth: StyleSheet.hairlineWidth * 2,
+    borderColor: colors.accentBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bottom: { paddingHorizontal: spacing.xl, paddingBottom: spacing.xl, gap: spacing.lg },
+  dots: { flexDirection: 'row', gap: spacing.xs, justifyContent: 'center', alignItems: 'center' },
+  dot: { width: 8, height: 8, borderRadius: radius.pill, backgroundColor: colors.borderStrong },
+  dotOn: { width: 24, backgroundColor: colors.accent },
 });
