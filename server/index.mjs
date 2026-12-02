@@ -14,6 +14,7 @@
  */
 import { Buffer } from 'node:buffer';
 import { createServer } from 'node:http';
+import { pathToFileURL } from 'node:url';
 
 const PORT = Number(process.env.PORT || 8787);
 const API_KEY = process.env.GEMINI_API_KEY;
@@ -30,11 +31,6 @@ const INVITE_APP_URL = process.env.RECEIPTLY_INVITE_URL || 'receiptly://account'
 const INVITATIONS_READY = Boolean(SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY && BREVO_API_KEY && INVITE_FROM_EMAIL);
 const MAX_BODY = 64 * 1024;
 const RATE_PER_MIN = Number(process.env.RATE_PER_MIN || 20);
-
-if (!API_KEY && !INVITATIONS_READY) {
-  console.error('Set GEMINI_API_KEY or configure the Supabase invitation and email environment.');
-  process.exit(1);
-}
 
 const SCHEMA = {
   type: 'OBJECT',
@@ -168,6 +164,21 @@ function escapeHtml(value) {
   })[char]);
 }
 
+async function requireAuthenticatedUser(req, action) {
+  const authorization = req.headers.authorization || '';
+  const accessToken = authorization.startsWith('Bearer ') ? authorization.slice(7) : '';
+  if (!accessToken) throw Object.assign(new Error(`Sign in before ${action}`), { status: 401 });
+
+  const userResponse = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
+    headers: { apikey: SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${accessToken}` },
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!userResponse.ok) throw Object.assign(new Error('The session is invalid or expired'), { status: 401 });
+  const user = await userResponse.json();
+  if (!user?.id || !user?.email) throw Object.assign(new Error('The signed-in account has no email'), { status: 401 });
+  return user;
+}
+
 async function supabaseAdmin(path, options = {}) {
   const response = await fetch(`${SUPABASE_URL}${path}`, {
     ...options,
@@ -247,17 +258,7 @@ async function inviteOrganizationMember(req, body) {
     throw Object.assign(new Error('A member name between 1 and 80 characters is required'), { status: 400 });
   }
 
-  const authorization = req.headers.authorization || '';
-  const accessToken = authorization.startsWith('Bearer ') ? authorization.slice(7) : '';
-  if (!accessToken) throw Object.assign(new Error('Sign in before inviting a member'), { status: 401 });
-
-  const userResponse = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
-    headers: { apikey: SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${accessToken}` },
-    signal: AbortSignal.timeout(10_000),
-  });
-  if (!userResponse.ok) throw Object.assign(new Error('The session is invalid or expired'), { status: 401 });
-  const user = await userResponse.json();
-  if (!user?.id || !user?.email) throw Object.assign(new Error('The signed-in account has no email'), { status: 401 });
+  const user = await requireAuthenticatedUser(req, 'inviting a member');
 
   const memberParams = new URLSearchParams({
     organization_id: `eq.${organizationId}`,
@@ -336,18 +337,82 @@ async function inviteOrganizationMember(req, body) {
   return { ok: true };
 }
 
+async function renameOrganizationMember(req, memberId, body) {
+  if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
+    throw Object.assign(new Error('Team management is not configured'), { status: 503 });
+  }
+  const memberName = typeof body?.name === 'string' ? body.name.replace(/\s+/g, ' ').trim() : '';
+  if (typeof body?.name !== 'string' || memberName.length < 1) {
+    throw Object.assign(new Error('A member name is required'), { status: 400 });
+  }
+  if (memberName.length > 80) {
+    throw Object.assign(new Error('A member name must be 80 characters or fewer'), { status: 400 });
+  }
+
+  const user = await requireAuthenticatedUser(req, 'renaming a member');
+
+  const callerParams = new URLSearchParams({
+    user_id: `eq.${user.id}`,
+    select: 'organization_id,role',
+    limit: '1',
+  });
+  const callerMemberships = await supabaseAdmin(`/rest/v1/organization_members?${callerParams}`);
+  const callerMembership = Array.isArray(callerMemberships) ? callerMemberships[0] : null;
+  if (!callerMembership || callerMembership.role !== 'admin') {
+    throw Object.assign(new Error('Only an organization administrator can rename members'), { status: 403 });
+  }
+
+  const targetParams = new URLSearchParams({
+    organization_id: `eq.${callerMembership.organization_id}`,
+    user_id: `eq.${memberId}`,
+    select: 'user_id,email,display_name',
+    limit: '1',
+  });
+  const targets = await supabaseAdmin(`/rest/v1/organization_members?${targetParams}`);
+  if (!Array.isArray(targets) || !targets[0]) {
+    throw Object.assign(new Error('Member not found'), { status: 404 });
+  }
+
+  const updateParams = new URLSearchParams({
+    organization_id: `eq.${callerMembership.organization_id}`,
+    user_id: `eq.${memberId}`,
+  });
+  const updated = await supabaseAdmin(`/rest/v1/organization_members?${updateParams}`, {
+    method: 'PATCH',
+    headers: { Prefer: 'return=representation' },
+    body: JSON.stringify({ display_name: memberName }),
+  });
+  const member = Array.isArray(updated) ? updated[0] : null;
+  if (!member) throw Object.assign(new Error('Could not rename the member'), { status: 502 });
+
+  return {
+    member: {
+      id: member.user_id,
+      name: member.display_name,
+      email: member.email,
+    },
+  };
+}
+
 const server = createServer(async (req, res) => {
   try {
+    const pathname = (req.url || '').split('?')[0];
     // Public so the host's health check (and the app's wake-up ping) work without the token.
-    if (req.method === 'GET' && req.url === '/health') return send(res, 200, { ok: true, model: MODEL });
+    if (req.method === 'GET' && pathname === '/health') return send(res, 200, { ok: true, model: MODEL });
     if (CLIENT_TOKEN && req.headers['x-receiptly-token'] !== CLIENT_TOKEN) return send(res, 401, { error: 'Unauthorized' });
-    if (req.method !== 'POST' || !['/v1/parse-receipt', '/v1/org/invitations'].includes(req.url || '')) {
-      return send(res, 404, { error: 'Not found' });
-    }
+    const renameMatch = req.method === 'PATCH'
+      ? pathname.match(/^\/v1\/org\/members\/([^/]+)\/name$/)
+      : null;
+    const isInvite = req.method === 'POST' && pathname === '/v1/org/invitations';
+    const isParse = req.method === 'POST' && pathname === '/v1/parse-receipt';
+    if (!renameMatch && !isInvite && !isParse) return send(res, 404, { error: 'Not found' });
     if (rateLimited(req.socket.remoteAddress || 'unknown')) return send(res, 429, { error: 'Too many requests' });
 
     const body = await readJson(req);
-    if (req.url === '/v1/org/invitations') {
+    if (renameMatch) {
+      return send(res, 200, await renameOrganizationMember(req, decodeURIComponent(renameMatch[1]), body));
+    }
+    if (isInvite) {
       return send(res, 200, await inviteOrganizationMember(req, body));
     }
     const text = typeof body?.text === 'string' ? body.text.slice(0, 12_000) : '';
@@ -363,4 +428,13 @@ const server = createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, () => console.log(`Receiptly AI backend on :${PORT} (model ${MODEL})`));
+export { renameOrganizationMember };
+
+const isMainModule = Boolean(process.argv[1]) && import.meta.url === pathToFileURL(process.argv[1]).href;
+if (isMainModule) {
+  if (!API_KEY && !INVITATIONS_READY) {
+    console.error('Set GEMINI_API_KEY or configure the Supabase invitation and email environment.');
+    process.exit(1);
+  }
+  server.listen(PORT, () => console.log(`Receiptly AI backend on :${PORT} (model ${MODEL})`));
+}

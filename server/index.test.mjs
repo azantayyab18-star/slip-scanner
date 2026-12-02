@@ -1,0 +1,150 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+process.env.SUPABASE_URL = 'https://supabase.example.test';
+process.env.SUPABASE_SERVICE_ROLE_KEY = 'service-role-key';
+process.env.RECEIPTLY_CLIENT_TOKEN = '';
+
+const { renameOrganizationMember } = await import('./index.mjs');
+
+function jsonResponse(status, data) {
+  const body = data === null ? '' : JSON.stringify(data);
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    async text() { return body; },
+    async json() { return data; },
+  };
+}
+
+function installFetch({ user = null, membership = null, target = null, updated = null } = {}) {
+  const calls = [];
+  globalThis.fetch = async (input, options = {}) => {
+    const url = new URL(typeof input === 'string' ? input : input.url);
+    calls.push({ url: url.toString(), method: options.method || 'GET', body: options.body });
+    if (url.pathname === '/auth/v1/user') {
+      return user ? jsonResponse(200, user) : jsonResponse(401, { error: 'invalid session' });
+    }
+    if (url.pathname === '/rest/v1/organization_members') {
+      if ((options.method || 'GET') === 'PATCH') {
+        return jsonResponse(200, updated ? [updated] : []);
+      }
+      if (url.searchParams.get('select') === 'organization_id,role') {
+        return jsonResponse(200, membership ? [membership] : []);
+      }
+      return jsonResponse(200, target ? [target] : []);
+    }
+    return jsonResponse(404, { error: 'not found' });
+  };
+  return calls;
+}
+
+function request(token = 'access-token') {
+  return { headers: token ? { authorization: `Bearer ${token}` } : {} };
+}
+
+const admin = { id: 'admin-user', email: 'admin@example.test' };
+const membership = { organization_id: 'org-a', role: 'admin' };
+const target = { user_id: 'member-user', email: 'member@example.test', display_name: null };
+
+test('admin renames a member of their team and trims whitespace', async () => {
+  const calls = installFetch({
+    user: admin,
+    membership,
+    target,
+    updated: { ...target, display_name: 'Jane Doe' },
+  });
+
+  const result = await renameOrganizationMember(request(), 'member-user', { name: '  Jane   Doe  ' });
+
+  assert.deepEqual(result, {
+    member: { id: 'member-user', name: 'Jane Doe', email: 'member@example.test' },
+  });
+  const patch = calls.find((call) => call.method === 'PATCH');
+  assert.ok(patch);
+  assert.equal(
+    patch.url,
+    'https://supabase.example.test/rest/v1/organization_members?organization_id=eq.org-a&user_id=eq.member-user',
+  );
+  assert.deepEqual(JSON.parse(patch.body), { display_name: 'Jane Doe' });
+});
+
+test('a non-admin member cannot rename another member', async () => {
+  const calls = installFetch({
+    user: { id: 'member-admin', email: 'member@example.test' },
+    membership: { organization_id: 'org-a', role: 'member' },
+    target,
+  });
+
+  await assert.rejects(
+    () => renameOrganizationMember(request(), 'member-user', { name: 'New Name' }),
+    (error) => error.status === 403,
+  );
+  assert.equal(calls.some((call) => call.method === 'PATCH'), false);
+});
+
+test('an admin cannot rename a member of another team', async () => {
+  const calls = installFetch({
+    user: admin,
+    membership,
+    target: null,
+  });
+
+  await assert.rejects(
+    () => renameOrganizationMember(request(), 'other-team-user', { name: 'New Name' }),
+    (error) => error.status === 404,
+  );
+  assert.equal(calls.some((call) => call.method === 'PATCH'), false);
+});
+
+test('an admin can rename themselves', async () => {
+  const calls = installFetch({
+    user: admin,
+    membership,
+    target: { user_id: 'admin-user', email: admin.email, display_name: 'Old Name' },
+    updated: { user_id: 'admin-user', email: admin.email, display_name: 'New Name' },
+  });
+
+  const result = await renameOrganizationMember(request(), 'admin-user', { name: 'New Name' });
+
+  assert.equal(result.member.name, 'New Name');
+  assert.equal(calls.filter((call) => call.method === 'PATCH').length, 1);
+});
+
+test('empty and whitespace-only names are rejected', async () => {
+  installFetch({ user: admin, membership, target });
+  for (const name of ['', '   ', '\t\n']) {
+    await assert.rejects(
+      () => renameOrganizationMember(request(), 'member-user', { name }),
+      (error) => error.status === 400,
+    );
+  }
+});
+
+test('names longer than 80 characters are rejected', async () => {
+  installFetch({ user: admin, membership, target });
+  await assert.rejects(
+    () => renameOrganizationMember(request(), 'member-user', { name: 'a'.repeat(81) }),
+    (error) => error.status === 400,
+  );
+});
+
+test('non-string names are rejected', async () => {
+  installFetch({ user: admin, membership, target });
+  for (const name of [null, 42, { value: 'Name' }, ['Name']]) {
+    await assert.rejects(
+      () => renameOrganizationMember(request(), 'member-user', { name }),
+      (error) => error.status === 400,
+    );
+  }
+});
+
+test('an unauthenticated request is rejected', async () => {
+  const calls = installFetch({ user: admin, membership, target });
+
+  await assert.rejects(
+    () => renameOrganizationMember(request(null), 'member-user', { name: 'New Name' }),
+    (error) => error.status === 401,
+  );
+  assert.equal(calls.length, 0);
+});
