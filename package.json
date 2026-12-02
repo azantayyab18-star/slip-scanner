@@ -49,7 +49,8 @@
     "start": "expo start --dev-client",
     "android": "expo run:android",
     "ios": "expo run:ios",
-    "test": "jest",
+    "test": "jest && node --test server/index.test.mjs",
+    "test:server": "node --test server/index.test.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "expo lint",
     "ai-server": "node --env-file-if-exists=.env server/index.mjs"
