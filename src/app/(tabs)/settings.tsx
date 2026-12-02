@@ -1,11 +1,12 @@
 import Constants from 'expo-constants';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Alert, Switch, View } from 'react-native';
+import { Alert, StyleSheet, Switch, View } from 'react-native';
 import { AppText } from '@/components/ui/AppText';
 import { Card } from '@/components/ui/Card';
 import { Chip, Divider, ListRow } from '@/components/ui/Controls';
 import { Notice } from '@/components/ui/Feedback';
+import { Icon } from '@/components/ui/Icon';
 import { Header, Screen, SectionTitle } from '@/components/ui/Screen';
 import { AI_AVAILABLE, APP_CONFIG, CURRENCIES, REGIONS } from '@/config/app';
 import { countReceipts, deleteAllReceipts, listReceipts } from '@/db/receipts';
@@ -156,6 +157,7 @@ export default function Settings() {
               Used when a receipt does not show its currency, and for totals on the dashboard.
             </AppText>
           </View>
+          <Divider />
           <View style={{ gap: spacing.sm }}>
             <AppText variant="label" tone="muted">
               Region
@@ -177,6 +179,9 @@ export default function Settings() {
           <SectionTitle title="AI assistance" />
           <Card>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
+              <View style={styles.aiIcon}>
+                <Icon name="sparkles-outline" size={18} color={colors.accentInk} />
+              </View>
               <View style={{ flex: 1 }}>
                 <AppText variant="bodyStrong">Use AI when scanning is unclear</AppText>
                 <AppText variant="caption" tone="muted">
@@ -205,8 +210,8 @@ export default function Settings() {
       </Card>
 
       <SectionTitle title="Privacy" />
-      <Card>
-        <View style={{ gap: spacing.sm }}>
+      <Card tone="sunken">
+        <View style={{ gap: spacing.md }}>
           <AppText variant="label">• Receipt photos and raw OCR text stay only on this device.</AppText>
           <AppText variant="label">• If you choose to sync, structured receipt details are stored securely in your account.</AppText>
           <AppText variant="label">• Members see their own synced receipts; organisation admins can see all synced receipts in their organisation.</AppText>
@@ -237,3 +242,14 @@ export default function Settings() {
     </Screen>
   );
 }
+
+const styles = StyleSheet.create({
+  aiIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: colors.accentSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+});
