@@ -37,12 +37,12 @@ test('a failed rename shows an inline error and keeps the prompt open', async ()
 
     await fireEvent.press(screen.getByLabelText('Rename bob@example.test'));
     await screen.findByText('Rename member');
-    await fireEvent.changeText(screen.getByPlaceholderText('e.g. Jane Murphy'), 'Robert Smith');
+    await fireEvent.changeText(screen.getByPlaceholderText('Enter member name'), 'Robert Smith');
     await fireEvent.press(screen.getByText('Save'));
 
     expect(await screen.findByText('Could not rename the member.')).toBeOnTheScreen();
     expect(screen.getByText('Rename member')).toBeOnTheScreen();
-    expect(screen.getByPlaceholderText('e.g. Jane Murphy').props.value).toBe('Robert Smith');
+    expect(screen.getByPlaceholderText('Enter member name').props.value).toBe('Robert Smith');
   } finally {
     fetchMock.mockRestore();
   }

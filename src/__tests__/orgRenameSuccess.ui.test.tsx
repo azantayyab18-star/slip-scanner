@@ -38,9 +38,9 @@ test('saving a name updates the member list immediately and closes the prompt', 
 
     await fireEvent.press(screen.getByLabelText('Rename bob@example.test'));
     expect(await screen.findByText('Rename member')).toBeOnTheScreen();
-    expect(screen.getByPlaceholderText('e.g. Jane Murphy').props.value).toBe('');
+    expect(screen.getByPlaceholderText('Enter member name').props.value).toBe('');
 
-    await fireEvent.changeText(screen.getByPlaceholderText('e.g. Jane Murphy'), 'Robert Smith');
+    await fireEvent.changeText(screen.getByPlaceholderText('Enter member name'), 'Robert Smith');
     await fireEvent.press(screen.getByText('Save'));
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));

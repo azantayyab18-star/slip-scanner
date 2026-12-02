@@ -32,5 +32,8 @@ test('tapping the rename pencil does not expand the member row', async () => {
   await fireEvent.press(screen.getByLabelText('Rename bob@example.test'));
 
   expect(await screen.findByText('Rename member')).toBeOnTheScreen();
+  expect(screen.getByLabelText('Member name')).toBeOnTheScreen();
+  expect(screen.getByLabelText('Cancel')).toBeOnTheScreen();
+  expect(screen.getByLabelText('Save')).toBeOnTheScreen();
   expect(screen.queryByText('No saved slips yet')).toBeNull();
 });

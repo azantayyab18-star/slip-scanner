@@ -8,13 +8,13 @@ import {
   Pressable,
   RefreshControl,
   StyleSheet,
+  TextInput,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
-import { Field } from '@/components/ui/Controls';
 import { EmptyState, ErrorState, LoadingState, Notice } from '@/components/ui/Feedback';
 import { Icon } from '@/components/ui/Icon';
 import { Header, Screen } from '@/components/ui/Screen';
@@ -163,6 +163,7 @@ export default function OrganizationReceipts() {
   const [draftName, setDraftName] = useState('');
   const [saving, setSaving] = useState(false);
   const [renameError, setRenameError] = useState<string | null>(null);
+  const [nameFocused, setNameFocused] = useState(false);
 
   const load = useCallback(async () => {
     if (!organizationId) return;
@@ -217,6 +218,7 @@ export default function OrganizationReceipts() {
     setEditing(section);
     setDraftName(section.member.displayName ?? '');
     setRenameError(null);
+    setNameFocused(false);
   };
 
   const closeRename = () => {
@@ -224,6 +226,7 @@ export default function OrganizationReceipts() {
     setEditing(null);
     setDraftName('');
     setRenameError(null);
+    setNameFocused(false);
   };
 
   const saveRename = async () => {
@@ -324,24 +327,38 @@ export default function OrganizationReceipts() {
           <Card style={styles.modalCard}>
             <View style={styles.modalBody}>
               <AppText variant="heading">Rename member</AppText>
-              <AppText variant="caption" tone="muted">
+              <AppText variant="caption" tone="muted" numberOfLines={1} ellipsizeMode="tail">
                 {editing?.member.email}
               </AppText>
-              <Field
-                label="Member name"
-                value={draftName}
-                onChangeText={setDraftName}
-                placeholder="e.g. Jane Murphy"
-                autoCapitalize="words"
-                autoComplete="name"
-                maxLength={80}
-                autoFocus
-                error={renameError}
-                returnKeyType="done"
-                onSubmitEditing={() => {
-                  if (!saving && draftName.trim()) void saveRename();
-                }}
-              />
+              <View style={styles.nameField}>
+                <AppText variant="label" tone="muted">
+                  Member name
+                </AppText>
+                <TextInput
+                  accessibilityLabel="Member name"
+                  value={draftName}
+                  onChangeText={setDraftName}
+                  placeholder="Enter member name"
+                  placeholderTextColor={colors.inkSubtle}
+                  selectionColor={colors.accent}
+                  autoCapitalize="words"
+                  autoComplete="name"
+                  maxLength={80}
+                  autoFocus
+                  returnKeyType="done"
+                  onFocus={() => setNameFocused(true)}
+                  onBlur={() => setNameFocused(false)}
+                  onSubmitEditing={() => {
+                    if (!saving && draftName.trim()) void saveRename();
+                  }}
+                  style={[styles.nameInput, nameFocused && styles.nameInputFocused]}
+                />
+                {renameError ? (
+                  <AppText variant="caption" tone="danger">
+                    {renameError}
+                  </AppText>
+                ) : null}
+              </View>
               <View style={styles.modalActions}>
                 <View style={styles.modalAction}>
                   <Button label="Cancel" variant="secondary" fullWidth disabled={saving} onPress={closeRename} />
@@ -401,7 +418,22 @@ const styles = StyleSheet.create({
     backgroundColor: colors.scrim,
   },
   modalCard: { width: '100%' },
-  modalBody: { gap: spacing.lg },
+  modalBody: { gap: spacing.md },
+  nameField: { gap: spacing.xs },
+  nameInput: {
+    height: 50,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: 0,
+    borderWidth: StyleSheet.hairlineWidth * 2,
+    borderColor: colors.borderStrong,
+    borderRadius: radius.md,
+    backgroundColor: colors.surface,
+    color: colors.ink,
+    fontFamily: fonts.regular,
+    fontSize: 16,
+    textAlignVertical: 'center',
+  },
+  nameInputFocused: { borderColor: colors.accent },
   modalActions: { flexDirection: 'row', gap: spacing.md },
   modalAction: { flex: 1 },
   slip: {
