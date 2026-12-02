@@ -116,8 +116,8 @@ export default function Process() {
               </AppText>
               <AppText tone="muted">{failure.message}</AppText>
               <View style={{ gap: spacing.sm, marginTop: spacing.xs }}>
-                {failure.kind !== 'unavailable' ? <Button label="Try again" icon="refresh" onPress={run} fullWidth /> : null}
-                <Button label="Take another photo" icon="camera" variant="secondary" onPress={() => startScan({ replace: true })} fullWidth />
+                {failure.kind !== 'unavailable' ? <Button label="Try again" icon="refresh" size="lg" onPress={run} fullWidth /> : null}
+                <Button label="Take another photo" icon="camera" variant="secondary" size="lg" onPress={() => startScan({ replace: true })} fullWidth />
               </View>
             </View>
           </Card>
@@ -132,7 +132,7 @@ export default function Process() {
                 const state = i < stepIndex ? 'done' : i === stepIndex ? 'active' : 'todo';
                 const icon: IconName = state === 'done' ? 'checkmark-circle' : state === 'active' ? 'ellipse' : 'ellipse-outline';
                 return (
-                  <View key={s.key} style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
+                  <View key={s.key} style={[styles.step, state === 'active' && styles.stepActive]}>
                     <Icon name={icon} size={18} color={state === 'todo' ? colors.borderStrong : colors.accent} />
                     <AppText variant={state === 'active' ? 'bodyStrong' : 'body'} tone={state === 'todo' ? 'subtle' : 'default'}>
                       {s.label}
@@ -160,7 +160,23 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   topBar: { paddingHorizontal: spacing.sm },
   imageWrap: { flex: 1, marginHorizontal: spacing.lg, marginBottom: spacing.lg, borderRadius: radius.xl, overflow: 'hidden', backgroundColor: colors.surfaceSunken },
-  imageShade: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(250,248,244,0.25)' },
+  imageShade: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(15,27,45,0.18)' },
   panel: { paddingHorizontal: spacing.lg, paddingBottom: spacing.lg },
-  failIcon: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.warningSoft, alignItems: 'center', justifyContent: 'center' },
+  step: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    minHeight: 40,
+    paddingHorizontal: spacing.sm,
+    borderRadius: radius.md,
+  },
+  stepActive: { backgroundColor: colors.accentSoft },
+  failIcon: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: colors.warningSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 });
