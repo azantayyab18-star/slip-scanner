@@ -1,8 +1,20 @@
 import { useCallback, useEffect, useState } from 'react';
-import { FlatList, LayoutAnimation, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
+import {
+  FlatList,
+  KeyboardAvoidingView,
+  LayoutAnimation,
+  Modal,
+  Platform,
+  Pressable,
+  RefreshControl,
+  StyleSheet,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppText } from '@/components/ui/AppText';
+import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
+import { Field } from '@/components/ui/Controls';
 import { EmptyState, ErrorState, LoadingState, Notice } from '@/components/ui/Feedback';
 import { Icon } from '@/components/ui/Icon';
 import { Header, Screen } from '@/components/ui/Screen';
@@ -13,6 +25,7 @@ import {
   type OrganizationMember,
   type SharedReceipt,
 } from '@/services/receiptSync';
+import { renameMember } from '@/services/orgApi';
 import { useApp, useMoney } from '@/state/AppState';
 import { colors, fonts, radius, spacing } from '@/theme/tokens';
 
@@ -68,11 +81,15 @@ function SlipRow({ receipt }: { receipt: SharedReceipt }) {
 function MemberCard({
   section,
   expanded,
+  isAdmin,
   onToggle,
+  onRename,
 }: {
   section: MemberSection;
   expanded: boolean;
+  isAdmin: boolean;
   onToggle: () => void;
+  onRename: () => void;
 }) {
   const slipCount = section.receipts.length;
   return (
@@ -95,7 +112,28 @@ function MemberCard({
             {slipCount === 0 ? 'No saved slips' : `${slipCount} saved ${slipCount === 1 ? 'slip' : 'slips'}`}
           </AppText>
         </View>
-        <Icon name={expanded ? 'chevron-down' : 'chevron-forward'} size={18} color={colors.inkSubtle} />
+        <View style={styles.rowActions}>
+          {isAdmin && !section.member.displayName ? (
+            <AppText variant="caption" tone="subtle" numberOfLines={1}>
+              Add name
+            </AppText>
+          ) : null}
+          {isAdmin ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Rename ${section.name}`}
+              hitSlop={8}
+              onPress={(event) => {
+                event.stopPropagation();
+                onRename();
+              }}
+              style={({ pressed }) => [styles.editButton, pressed && { opacity: 0.7 }]}
+            >
+              <Icon name="pencil" size={16} color={colors.accentInk} />
+            </Pressable>
+          ) : null}
+          <Icon name={expanded ? 'chevron-down' : 'chevron-forward'} size={18} color={colors.inkSubtle} />
+        </View>
       </Pressable>
       {expanded ? (
         <View style={styles.memberBody}>
@@ -121,6 +159,10 @@ export default function OrganizationReceipts() {
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [editing, setEditing] = useState<MemberSection | null>(null);
+  const [draftName, setDraftName] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [renameError, setRenameError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     if (!organizationId) return;
@@ -171,6 +213,48 @@ export default function OrganizationReceipts() {
     });
   };
 
+  const openRename = (section: MemberSection) => {
+    setEditing(section);
+    setDraftName(section.member.displayName ?? '');
+    setRenameError(null);
+  };
+
+  const closeRename = () => {
+    if (saving) return;
+    setEditing(null);
+    setDraftName('');
+    setRenameError(null);
+  };
+
+  const saveRename = async () => {
+    if (!editing) return;
+    const memberName = draftName.replace(/\s+/g, ' ').trim();
+    if (!memberName) {
+      setRenameError('Enter a member name.');
+      return;
+    }
+    setSaving(true);
+    setRenameError(null);
+    try {
+      const updated = await renameMember(editing.member.userId, memberName);
+      setSections((current) => current.map((section) => (
+        section.member.userId === updated.id
+          ? {
+            ...section,
+            name: updated.name,
+            member: { ...section.member, displayName: updated.name, email: updated.email },
+          }
+          : section
+      )));
+      setEditing(null);
+      setDraftName('');
+    } catch (renameFailure) {
+      setRenameError((renameFailure as Error).message || 'Could not rename the member.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   if (organizationRole !== 'admin' || !organizationId) {
     return (
       <Screen>
@@ -203,7 +287,9 @@ export default function OrganizationReceipts() {
           <MemberCard
             section={item}
             expanded={expanded.has(item.member.userId)}
+            isAdmin={organizationRole === 'admin'}
             onToggle={() => toggle(item.member.userId)}
+            onRename={() => openRename(item)}
           />
         )}
         ListEmptyComponent={
@@ -218,6 +304,62 @@ export default function OrganizationReceipts() {
           )
         }
       />
+      <Modal
+        visible={editing !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={closeRename}
+        statusBarTranslucent
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.modalRoot}
+        >
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            accessibilityRole="button"
+            accessibilityLabel="Close rename dialog"
+            onPress={closeRename}
+          />
+          <Card style={styles.modalCard}>
+            <View style={styles.modalBody}>
+              <AppText variant="heading">Rename member</AppText>
+              <AppText variant="caption" tone="muted">
+                {editing?.member.email}
+              </AppText>
+              <Field
+                label="Member name"
+                value={draftName}
+                onChangeText={setDraftName}
+                placeholder="e.g. Jane Murphy"
+                autoCapitalize="words"
+                autoComplete="name"
+                maxLength={80}
+                autoFocus
+                error={renameError}
+                returnKeyType="done"
+                onSubmitEditing={() => {
+                  if (!saving && draftName.trim()) void saveRename();
+                }}
+              />
+              <View style={styles.modalActions}>
+                <View style={styles.modalAction}>
+                  <Button label="Cancel" variant="secondary" fullWidth disabled={saving} onPress={closeRename} />
+                </View>
+                <View style={styles.modalAction}>
+                  <Button
+                    label="Save"
+                    fullWidth
+                    loading={saving}
+                    disabled={!draftName.trim() || saving}
+                    onPress={() => void saveRename()}
+                  />
+                </View>
+              </View>
+            </View>
+          </Card>
+        </KeyboardAvoidingView>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -243,6 +385,25 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   memberBody: { gap: spacing.md, paddingHorizontal: spacing.lg, paddingBottom: spacing.lg },
+  rowActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  editButton: {
+    width: 32,
+    height: 32,
+    borderRadius: radius.pill,
+    backgroundColor: colors.accentSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalRoot: {
+    flex: 1,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.xl,
+    backgroundColor: colors.scrim,
+  },
+  modalCard: { width: '100%' },
+  modalBody: { gap: spacing.lg },
+  modalActions: { flexDirection: 'row', gap: spacing.md },
+  modalAction: { flex: 1 },
   slip: {
     gap: spacing.sm,
     padding: spacing.md,
