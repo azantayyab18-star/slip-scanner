@@ -67,6 +67,7 @@ export function IconButton({
   icon, label, onPress, tone = 'default', size = HIT, disabled,
 }: { icon: IconName; label: string; onPress: () => void; tone?: 'default' | 'inverse' | 'danger'; size?: number; disabled?: boolean }) {
   const color = tone === 'inverse' ? colors.inkInverse : tone === 'danger' ? colors.danger : colors.ink;
+  const background = tone === 'inverse' ? 'rgba(255,255,255,0.14)' : tone === 'danger' ? colors.dangerSoft : colors.surfaceSunken;
   return (
     <Pressable
       accessibilityRole="button"
@@ -75,8 +76,7 @@ export function IconButton({
       hitSlop={8}
       onPress={onPress}
       style={({ pressed }) => [
-        { width: size, height: size, borderRadius: size / 2, alignItems: 'center', justifyContent: 'center' },
-        tone === 'inverse' && { backgroundColor: 'rgba(255,255,255,0.14)' },
+        { width: size, height: size, borderRadius: size / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: background },
         pressed && { opacity: 0.6 },
         disabled && { opacity: 0.4 },
       ]}
@@ -95,9 +95,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  lg: { minHeight: 56, borderRadius: radius.lg },
+  lg: { minHeight: 56, borderRadius: radius.lg, paddingHorizontal: spacing.xxl },
   full: { alignSelf: 'stretch' },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   disabled: { opacity: 0.5 },
-  pressed: { transform: [{ scale: 0.985 }] },
+  pressed: { transform: [{ scale: 0.98 }] },
 });

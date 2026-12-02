@@ -92,8 +92,8 @@ const styles = StyleSheet.create({
     paddingBottom: 0,
   },
   slot: { flex: 1, alignItems: 'center', minHeight: 48 },
-  bar: { width: BAR_W, borderTopLeftRadius: 4, borderTopRightRadius: 4 },
+  bar: { width: BAR_W, borderTopLeftRadius: 6, borderTopRightRadius: 6 },
   merchantHead: { flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.xs },
-  track: { height: 8, borderRadius: radius.pill, backgroundColor: colors.surfaceSunken, overflow: 'hidden' },
-  hbar: { height: 8, borderTopRightRadius: 4, borderBottomRightRadius: 4, backgroundColor: colors.chart },
+  track: { height: 10, borderRadius: radius.pill, backgroundColor: colors.surfaceSunken, overflow: 'hidden' },
+  hbar: { height: 10, borderTopRightRadius: 5, borderBottomRightRadius: 5, backgroundColor: colors.chart },
 });

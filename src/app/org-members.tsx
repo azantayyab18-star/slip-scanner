@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, View } from 'react-native';
+import { Alert, StyleSheet, View } from 'react-native';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -151,8 +151,8 @@ export default function OrganizationMembers() {
       {message ? <Notice tone="success">{message}</Notice> : null}
 
       <SectionTitle title="Invite a member" />
-      <Card>
-        <View style={{ gap: spacing.md }}>
+      <Card tone="accent">
+        <View style={styles.inviteBody}>
           {!AI_AVAILABLE ? (
             <Notice tone="warning" title="Email invitations unavailable">
               Configure the invitation server URL and email settings to send invitations.
@@ -181,7 +181,7 @@ export default function OrganizationMembers() {
 
       <SectionTitle title={`Members${loading ? '' : ` · ${members.length}`}`} />
       {members.map((member, index) => (
-        <Card key={member.user_id} padded={false}>
+        <Card key={member.user_id} padded={false} style={styles.memberCard}>
           <ListRow
             icon={member.role === 'admin' ? 'shield-checkmark-outline' : 'person-outline'}
             title={member.email}
@@ -190,7 +190,7 @@ export default function OrganizationMembers() {
           {member.role === 'member' ? (
             <>
               <Divider />
-              <View style={{ padding: spacing.md }}>
+              <View style={styles.removeWrap}>
                 <Button
                   label="Remove member"
                   variant="danger"
@@ -206,7 +206,7 @@ export default function OrganizationMembers() {
 
       <SectionTitle title={`Pending invitations${loading ? '' : ` · ${invitations.length}`}`} />
       {invitations.length ? (
-        <Card padded={false}>
+        <Card padded={false} style={styles.memberCard}>
           {invitations.map((invitation, index) => (
             <View key={invitation.id}>
               <ListRow
@@ -219,9 +219,17 @@ export default function OrganizationMembers() {
           ))}
         </Card>
       ) : (
-        <AppText variant="label" tone="muted">{loading ? 'Loading invitations…' : 'No pending invitations.'}</AppText>
+        <Card tone="sunken">
+          <AppText variant="label" tone="muted">{loading ? 'Loading invitations…' : 'No pending invitations.'}</AppText>
+        </Card>
       )}
       {!loading && members.length === 0 ? <Notice tone="warning">This organisation has no members yet.</Notice> : null}
     </Screen>
   );
 }
+
+const styles = StyleSheet.create({
+  inviteBody: { gap: spacing.lg },
+  memberCard: { overflow: 'hidden' },
+  removeWrap: { paddingHorizontal: spacing.xl, paddingTop: spacing.sm, paddingBottom: spacing.lg },
+});

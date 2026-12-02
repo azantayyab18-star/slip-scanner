@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
-import { colors, radius, spacing } from '@/theme/tokens';
+import { colors, fonts, radius, spacing } from '@/theme/tokens';
 import { AppText } from './AppText';
 import { Button } from './Button';
 import { Icon, type IconName } from './Icon';
@@ -11,15 +11,15 @@ export function EmptyState({
   return (
     <View style={styles.empty} accessible accessibilityLabel={`${title}. ${message}`}>
       <View style={styles.emptyIcon}>
-        <Icon name={icon} size={26} color={colors.accent} />
+        <Icon name={icon} size={28} color={colors.accent} />
       </View>
       <AppText variant="heading" align="center">
         {title}
       </AppText>
-      <AppText tone="muted" align="center" style={{ maxWidth: 300 }}>
+      <AppText tone="muted" align="center" style={{ maxWidth: 320 }}>
         {message}
       </AppText>
-      {action ? <View style={{ marginTop: spacing.sm, alignSelf: 'stretch' }}>{action}</View> : null}
+      {action ? <View style={{ marginTop: spacing.md, alignSelf: 'stretch' }}>{action}</View> : null}
     </View>
   );
 }
@@ -27,7 +27,7 @@ export function EmptyState({
 export function LoadingState({ label = 'Loading…' }: { label?: string }) {
   return (
     <View style={styles.center} accessibilityLiveRegion="polite">
-      <ActivityIndicator color={colors.accent} />
+      <ActivityIndicator color={colors.accent} size="large" />
       <AppText tone="muted" variant="label">
         {label}
       </AppText>
@@ -39,12 +39,12 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
   return (
     <View style={styles.center}>
       <View style={[styles.emptyIcon, { backgroundColor: colors.dangerSoft }]}>
-        <Icon name="alert-circle-outline" size={26} color={colors.danger} />
+        <Icon name="alert-circle-outline" size={28} color={colors.danger} />
       </View>
       <AppText variant="heading" align="center">
         Something went wrong
       </AppText>
-      <AppText tone="muted" align="center">
+      <AppText tone="muted" align="center" style={{ maxWidth: 320 }}>
         {message}
       </AppText>
       {onRetry ? <Button label="Try again" variant="secondary" icon="refresh" onPress={onRetry} /> : null}
@@ -53,17 +53,17 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
 }
 
 type NoticeTone = 'info' | 'warning' | 'danger' | 'success';
-const noticeStyle: Record<NoticeTone, { bg: string; fg: string; icon: IconName }> = {
-  info: { bg: colors.infoSoft, fg: colors.info, icon: 'information-circle-outline' },
-  warning: { bg: colors.warningSoft, fg: colors.warning, icon: 'warning-outline' },
-  danger: { bg: colors.dangerSoft, fg: colors.danger, icon: 'alert-circle-outline' },
-  success: { bg: colors.accentSoft, fg: colors.accentInk, icon: 'checkmark-circle-outline' },
+const noticeStyle: Record<NoticeTone, { bg: string; fg: string; border: string; icon: IconName }> = {
+  info: { bg: colors.infoSoft, fg: colors.info, border: '#D3E0F6', icon: 'information-circle-outline' },
+  warning: { bg: colors.warningSoft, fg: colors.warning, border: '#F3E1BC', icon: 'warning-outline' },
+  danger: { bg: colors.dangerSoft, fg: colors.danger, border: '#F5D3CF', icon: 'alert-circle-outline' },
+  success: { bg: colors.accentSoft, fg: colors.accentInk, border: colors.accentBorder, icon: 'checkmark-circle-outline' },
 };
 
 export function Notice({ tone = 'info', title, children }: { tone?: NoticeTone; title?: string; children: ReactNode }) {
   const s = noticeStyle[tone];
   return (
-    <View style={[styles.notice, { backgroundColor: s.bg }]} accessibilityRole="summary">
+    <View style={[styles.notice, { backgroundColor: s.bg, borderColor: s.border }]} accessibilityRole="summary">
       <Icon name={s.icon} size={18} color={s.fg} />
       <View style={{ flex: 1, gap: 2 }}>
         {title ? (
@@ -72,7 +72,7 @@ export function Notice({ tone = 'info', title, children }: { tone?: NoticeTone; 
           </AppText>
         ) : null}
         {typeof children === 'string' ? (
-          <AppText variant="label" style={{ color: colors.ink, fontFamily: 'Inter_400Regular' }}>
+          <AppText variant="label" style={{ color: colors.ink, fontFamily: fonts.regular }}>
             {children}
           </AppText>
         ) : (
@@ -84,16 +84,23 @@ export function Notice({ tone = 'info', title, children }: { tone?: NoticeTone; 
 }
 
 const styles = StyleSheet.create({
-  empty: { alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.xxxl, paddingHorizontal: spacing.lg },
+  empty: { alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.huge, paddingHorizontal: spacing.xl },
   emptyIcon: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
+    width: 64,
+    height: 64,
+    borderRadius: 32,
     backgroundColor: colors.accentSoft,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: spacing.xs,
   },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.md, padding: spacing.xxl },
-  notice: { flexDirection: 'row', gap: spacing.sm, padding: spacing.md, borderRadius: radius.md, alignItems: 'flex-start' },
+  notice: {
+    flexDirection: 'row',
+    gap: spacing.md,
+    padding: spacing.md,
+    borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth * 2,
+    alignItems: 'flex-start',
+  },
 });

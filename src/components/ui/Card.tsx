@@ -45,6 +45,6 @@ const styles = StyleSheet.create({
     ...shadow.card,
   },
   sunken: { backgroundColor: colors.surfaceSunken, shadowOpacity: 0, elevation: 0 },
-  accent: { backgroundColor: colors.accentSoft, borderColor: '#CDE6DB', shadowOpacity: 0, elevation: 0 },
-  padded: { padding: spacing.lg },
+  accent: { backgroundColor: colors.accentSoft, borderColor: colors.accentBorder, shadowOpacity: 0, elevation: 0 },
+  padded: { padding: spacing.xl },
 });

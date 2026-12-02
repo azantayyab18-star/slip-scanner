@@ -86,7 +86,7 @@ export function Field({ label, error, hint, prefix, style, ...rest }: FieldProps
 
 export function SearchBar({ value, onChangeText, placeholder }: { value: string; onChangeText: (s: string) => void; placeholder: string }) {
   return (
-    <View style={[styles.input, { backgroundColor: colors.surface }]}>
+    <View style={[styles.input, styles.search]}>
       <Icon name="search" size={18} color={colors.inkSubtle} />
       <TextInput
         value={value}
@@ -153,18 +153,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.xs,
     minHeight: 44,
-    paddingHorizontal: spacing.md,
+    paddingHorizontal: spacing.lg,
     borderRadius: radius.pill,
     borderWidth: StyleSheet.hairlineWidth * 2,
     borderColor: colors.borderStrong,
     backgroundColor: colors.surface,
   },
-  chipOn: { backgroundColor: colors.ink, borderColor: colors.ink },
+  chipOn: { backgroundColor: colors.accent, borderColor: colors.accent },
   input: {
     flexDirection: 'row',
     alignItems: 'center',
     minHeight: HIT,
-    paddingHorizontal: spacing.md,
+    paddingHorizontal: spacing.lg,
     borderRadius: radius.md,
     borderWidth: StyleSheet.hairlineWidth * 2,
     borderColor: colors.borderStrong,
@@ -172,18 +172,19 @@ const styles = StyleSheet.create({
   },
   inputFocused: { borderColor: colors.accent, borderWidth: 1.5 },
   inputError: { borderColor: colors.danger },
-  textInput: { flex: 1, fontFamily: fonts.regular, fontSize: 15, color: colors.ink, paddingVertical: spacing.sm },
+  search: { borderRadius: radius.pill, borderColor: 'transparent', backgroundColor: colors.surfaceSunken },
+  textInput: { flex: 1, fontFamily: fonts.regular, fontSize: 16, color: colors.ink, paddingVertical: spacing.sm },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
-    minHeight: 56,
+    minHeight: 60,
     paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.sm,
+    paddingVertical: spacing.md,
   },
   rowIcon: {
-    width: 34,
-    height: 34,
+    width: 36,
+    height: 36,
     borderRadius: radius.sm,
     backgroundColor: colors.accentSoft,
     alignItems: 'center',

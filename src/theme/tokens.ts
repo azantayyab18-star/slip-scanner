@@ -5,19 +5,20 @@
 export const colors = {
   bg: '#FAF8F4',
   surface: '#FFFFFF',
-  surfaceSunken: '#F3F0EA',
-  border: '#E7E2D9',
-  borderStrong: '#D6CFC2',
+  surfaceSunken: '#F4F1EB',
+  border: '#E8E3DA',
+  borderStrong: '#D5CEC0',
 
   ink: '#0F1B2D',
   inkMuted: '#4F5B6B',
   inkSubtle: '#677283',
   inkInverse: '#FFFFFF',
 
-  accent: '#0B7A5F',
-  accentPressed: '#086550',
-  accentSoft: '#E3F2EC',
+  accent: '#0A7A5C',
+  accentPressed: '#076249',
+  accentSoft: '#E4F3ED',
   accentInk: '#075C47',
+  accentBorder: '#CDE6DB',
 
   warning: '#9A5B00',
   warningSoft: '#FFF3DC',
@@ -27,16 +28,16 @@ export const colors = {
   infoSoft: '#E8EFFB',
 
   /** Chart marks (validated: lightness band, chroma floor, ≥3:1 vs surface). */
-  chart: '#008F6B',
+  chart: '#0A8F6B',
   chartGrid: '#ECE8E1',
 
-  scrim: 'rgba(15, 27, 45, 0.55)',
+  scrim: 'rgba(15, 27, 45, 0.6)',
   camera: '#05080D',
 } as const;
 
 export const spacing = { xxs: 2, xs: 4, sm: 8, md: 12, lg: 16, xl: 20, xxl: 24, xxxl: 32, huge: 48 } as const;
 
-export const radius = { sm: 8, md: 12, lg: 16, xl: 22, pill: 999 } as const;
+export const radius = { sm: 10, md: 14, lg: 18, xl: 24, pill: 999 } as const;
 
 export const fonts = {
   regular: 'Inter_400Regular',
@@ -46,31 +47,31 @@ export const fonts = {
 } as const;
 
 export const type = {
-  display: { fontFamily: fonts.bold, fontSize: 30, lineHeight: 36, letterSpacing: -0.6 },
-  title: { fontFamily: fonts.semibold, fontSize: 22, lineHeight: 28, letterSpacing: -0.3 },
-  heading: { fontFamily: fonts.semibold, fontSize: 17, lineHeight: 22, letterSpacing: -0.1 },
-  body: { fontFamily: fonts.regular, fontSize: 15, lineHeight: 22 },
-  bodyStrong: { fontFamily: fonts.medium, fontSize: 15, lineHeight: 22 },
+  display: { fontFamily: fonts.bold, fontSize: 32, lineHeight: 38, letterSpacing: -0.7 },
+  title: { fontFamily: fonts.semibold, fontSize: 24, lineHeight: 30, letterSpacing: -0.4 },
+  heading: { fontFamily: fonts.semibold, fontSize: 18, lineHeight: 24, letterSpacing: -0.15 },
+  body: { fontFamily: fonts.regular, fontSize: 16, lineHeight: 24 },
+  bodyStrong: { fontFamily: fonts.medium, fontSize: 16, lineHeight: 24 },
   label: { fontFamily: fonts.medium, fontSize: 13, lineHeight: 18 },
   caption: { fontFamily: fonts.regular, fontSize: 12, lineHeight: 16 },
   overline: { fontFamily: fonts.semibold, fontSize: 11, lineHeight: 14, letterSpacing: 0.8 },
-  amount: { fontFamily: fonts.semibold, fontSize: 28, lineHeight: 34, letterSpacing: -0.6, fontVariant: ['tabular-nums'] as const },
+  amount: { fontFamily: fonts.semibold, fontSize: 32, lineHeight: 38, letterSpacing: -0.7, fontVariant: ['tabular-nums'] as const },
 } as const;
 
 export const shadow = {
   card: {
     shadowColor: '#0F1B2D',
-    shadowOpacity: 0.05,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 1,
+    shadowOpacity: 0.06,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 2,
   },
   raised: {
-    shadowColor: '#0B7A5F',
-    shadowOpacity: 0.22,
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 8 },
-    elevation: 4,
+    shadowColor: '#0A7A5C',
+    shadowOpacity: 0.24,
+    shadowRadius: 20,
+    shadowOffset: { width: 0, height: 10 },
+    elevation: 6,
   },
 } as const;
 
