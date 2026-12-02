@@ -34,7 +34,7 @@ export function MonthlyColumns({ data, format }: { data: MonthBucket[]; format: 
           return (
             <Pressable
               key={d.key}
-              style={styles.slot}
+              style={[styles.slot, on && styles.slotOn]}
               onPress={() => setSelected(i)}
               accessibilityRole="button"
               accessibilityState={{ selected: on }}
@@ -91,7 +91,8 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.chartGrid,
     paddingBottom: 0,
   },
-  slot: { flex: 1, alignItems: 'center', minHeight: 48 },
+  slot: { flex: 1, alignItems: 'center', minHeight: 48, borderRadius: radius.md },
+  slotOn: { backgroundColor: colors.accentSoft },
   bar: { width: BAR_W, borderTopLeftRadius: 6, borderTopRightRadius: 6 },
   merchantHead: { flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.xs },
   track: { height: 10, borderRadius: radius.pill, backgroundColor: colors.surfaceSunken, overflow: 'hidden' },
