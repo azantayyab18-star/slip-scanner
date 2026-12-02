@@ -98,10 +98,11 @@ export default function Scan() {
             Is the whole receipt sharp and readable, including the totals?
           </AppText>
           <View style={styles.reviewBar}>
-            <Button label="Retake" icon="refresh" variant="secondary" style={{ flex: 1 }} onPress={() => setPhoto(null)} />
+            <Button label="Retake" icon="refresh" variant="secondary" size="lg" style={{ flex: 1 }} onPress={() => setPhoto(null)} />
             <Button
               label="Use photo"
               icon="checkmark"
+              size="lg"
               style={{ flex: 1 }}
               onPress={() => router.replace({ pathname: '/process', params: { uri: photo } })}
             />
@@ -168,7 +169,7 @@ export default function Scan() {
   );
 }
 
-const C = 28;
+const C = 32;
 const styles = StyleSheet.create({
   dark: { flex: 1, backgroundColor: colors.camera },
   center: { alignItems: 'center', justifyContent: 'center' },
@@ -180,9 +181,29 @@ const styles = StyleSheet.create({
   tr: { top: 0, right: 0, borderTopWidth: 3, borderRightWidth: 3, borderTopRightRadius: radius.md },
   bl: { bottom: 0, left: 0, borderBottomWidth: 3, borderLeftWidth: 3, borderBottomLeftRadius: radius.md },
   br: { bottom: 0, right: 0, borderBottomWidth: 3, borderRightWidth: 3, borderBottomRightRadius: radius.md },
-  hintPill: { backgroundColor: 'rgba(5,8,13,0.6)', paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: radius.pill },
+  hintPill: {
+    backgroundColor: 'rgba(5,8,13,0.6)',
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.pill,
+    borderWidth: StyleSheet.hairlineWidth * 2,
+    borderColor: 'rgba(255,255,255,0.2)',
+  },
   controls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around', paddingVertical: spacing.xl },
-  shutter: { width: 76, height: 76, borderRadius: 38, borderWidth: 4, borderColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
+  shutter: {
+    width: 76,
+    height: 76,
+    borderRadius: 38,
+    borderWidth: 4,
+    borderColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000000',
+    shadowOpacity: 0.3,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 8,
+  },
   shutterInner: { width: 60, height: 60, borderRadius: 30, backgroundColor: '#FFFFFF' },
   previewWrap: { flex: 1, margin: spacing.lg, borderRadius: radius.lg, overflow: 'hidden', backgroundColor: '#11161F' },
   preview: { flex: 1 },
