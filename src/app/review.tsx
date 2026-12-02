@@ -272,10 +272,11 @@ export default function Review() {
       keyboard
       footer={
         <View style={{ flexDirection: 'row', gap: spacing.sm }}>
-          <Button label={isEdit ? 'Cancel' : 'Discard'} variant="secondary" onPress={discard} />
+          <Button label={isEdit ? 'Cancel' : 'Discard'} variant="secondary" size="lg" onPress={discard} />
           <Button
             label={isEdit ? 'Save changes' : 'Confirm & save'}
             icon="checkmark"
+            size="lg"
             style={{ flex: 1 }}
             loading={saving}
             disabled={!canSave}
@@ -539,16 +540,24 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    minHeight: 44,
+    minHeight: 48,
     paddingHorizontal: spacing.md,
     borderRadius: radius.md,
     borderWidth: 1.5,
     borderColor: colors.border,
+    backgroundColor: colors.surfaceSunken,
   },
-  vatTable: { borderRadius: radius.md, backgroundColor: colors.surfaceSunken, paddingHorizontal: spacing.md, paddingVertical: spacing.xs },
+  vatTable: {
+    borderRadius: radius.md,
+    backgroundColor: colors.surfaceSunken,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+    borderWidth: StyleSheet.hairlineWidth * 2,
+    borderColor: colors.border,
+  },
   vatRow: { flexDirection: 'row', alignItems: 'center', minHeight: 36 },
   vatCell: { flex: 1 },
   itemRow: { flexDirection: 'row', gap: spacing.sm, alignItems: 'flex-start', padding: spacing.md },
   itemDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
-  rawToggle: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 32 },
+  rawToggle: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 44 },
 });
