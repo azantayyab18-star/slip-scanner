@@ -2,13 +2,15 @@ import { StyleSheet, View } from 'react-native';
 import { useState } from 'react';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
 import { Icon } from '@/components/ui/Icon';
 import { router } from 'expo-router';
 import { Field } from '@/components/ui/Controls';
 import { Notice } from '@/components/ui/Feedback';
+import { Screen } from '@/components/ui/Screen';
 import { requireSupabase } from '@/services/supabase';
 import { useApp } from '@/state/AppState';
-import { colors, radius, spacing } from '@/theme/tokens';
+import { colors, spacing } from '@/theme/tokens';
 
 export default function OrgCreate() {
   const { session, settings, updateOrganizationContext } = useApp();
@@ -40,39 +42,47 @@ export default function OrgCreate() {
   };
 
   return (
-    <View style={styles.container}>
+    <Screen keyboard>
       <View style={styles.header}>
-        <Icon name="create" size={48} color={colors.accent} />
-        <AppText variant="display" style={{ marginTop: spacing.sm, textAlign: 'center' }}>Create Organisation</AppText>
+        <View style={styles.badge}>
+          <Icon name="create" size={32} color={colors.accent} />
+        </View>
+        <AppText variant="display" style={{ marginTop: spacing.md, textAlign: 'center' }}>Create Organisation</AppText>
       </View>
 
-      <Field
-        label="Organisation name"
-        value={name}
-        onChangeText={setName}
-        autoCapitalize="words"
-        error={error}
-        style={styles.input}
-      />
-      {error ? <Notice tone="danger" title="Could not create organisation">{error}</Notice> : null}
+      <Card>
+        <View style={styles.form}>
+          <Field
+            label="Organisation name"
+            value={name}
+            onChangeText={setName}
+            autoCapitalize="words"
+            error={error}
+          />
+          {error ? <Notice tone="danger" title="Could not create organisation">{error}</Notice> : null}
+        </View>
+      </Card>
 
-      <View style={styles.buttonGroup}>
-        <Button label="Create organisation" fullWidth loading={busy} disabled={!session} onPress={() => void create()} />
-      </View>
+      <Button label="Create organisation" size="lg" fullWidth loading={busy} disabled={!session} onPress={() => void create()} />
 
-      <View style={styles.hint}>
-        <AppText tone="muted" style={{ textAlign: 'center' }}>
-          You will be the organisation administrator. Photos stay on each member’s device; admins can view shared receipt details.
-        </AppText>
-      </View>
-    </View>
+      <AppText tone="muted" align="center">
+        You will be the organisation administrator. Photos stay on each member’s device; admins can view shared receipt details.
+      </AppText>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: 'rgba(250,248,244,0.9)' },
-  header: { paddingHorizontal: spacing.xl, paddingBottom: spacing.lg, alignItems: 'center' },
-  input: { borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, fontSize: 16 },
-  buttonGroup: { paddingHorizontal: spacing.xl, marginBottom: spacing.lg },
-  hint: { paddingHorizontal: spacing.xl, color: colors.inkSubtle, fontSize: 12, textAlign: 'center' },
+  header: { paddingTop: spacing.xl, paddingBottom: spacing.md, alignItems: 'center' },
+  badge: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    backgroundColor: colors.accentSoft,
+    borderWidth: StyleSheet.hairlineWidth * 2,
+    borderColor: colors.accentBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  form: { gap: spacing.md },
 });
