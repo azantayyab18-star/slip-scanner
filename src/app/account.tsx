@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
 import { Chip, Field } from '@/components/ui/Controls';
 import { Notice } from '@/components/ui/Feedback';
 import { Screen, Header } from '@/components/ui/Screen';
@@ -116,44 +117,49 @@ export default function Account() {
         <Notice tone="info" title="Signing you in">Your account is being loaded.</Notice>
       ) : (
         <>
-          <View style={{ flexDirection: 'row', gap: spacing.sm }}>
+          <View style={styles.modeRow}>
             <Chip label="Sign in" selected={mode === 'sign-in'} onPress={() => setMode('sign-in')} />
             <Chip label="Create account" selected={mode === 'sign-up'} onPress={() => setMode('sign-up')} />
           </View>
-          {mode === 'sign-up' ? (
-            <View style={{ gap: spacing.sm }}>
-              <AppText variant="label" tone="muted">Account type</AppText>
-              <View style={{ flexDirection: 'row', gap: spacing.sm, flexWrap: 'wrap' }}>
-                <Chip label="Organisation admin" selected={accountType === 'organization_admin'} onPress={() => setAccountType('organization_admin')} />
-                <Chip label="Individual" selected={accountType === 'individual'} onPress={() => setAccountType('individual')} />
-              </View>
-              <AppText variant="caption" tone="muted">Team members join through an email invitation from their organisation admin.</AppText>
+          <Card>
+            <View style={styles.form}>
+              {mode === 'sign-up' ? (
+                <View style={styles.accountType}>
+                  <AppText variant="label" tone="muted">Account type</AppText>
+                  <View style={styles.accountTypeRow}>
+                    <Chip label="Organisation admin" selected={accountType === 'organization_admin'} onPress={() => setAccountType('organization_admin')} />
+                    <Chip label="Individual" selected={accountType === 'individual'} onPress={() => setAccountType('individual')} />
+                  </View>
+                  <AppText variant="caption" tone="muted">Team members join through an email invitation from their organisation admin.</AppText>
+                </View>
+              ) : null}
+              <Field
+                label="Email"
+                value={email}
+                onChangeText={setEmail}
+                keyboardType="email-address"
+                autoCapitalize="none"
+                autoComplete="email"
+                textContentType="emailAddress"
+                returnKeyType="next"
+              />
+              <Field
+                label="Password"
+                value={password}
+                onChangeText={setPassword}
+                secureTextEntry
+                autoCapitalize="none"
+                autoComplete={mode === 'sign-up' ? 'new-password' : 'current-password'}
+                textContentType={mode === 'sign-up' ? 'newPassword' : 'password'}
+                onSubmitEditing={() => void submit()}
+              />
             </View>
-          ) : null}
-          <Field
-            label="Email"
-            value={email}
-            onChangeText={setEmail}
-            keyboardType="email-address"
-            autoCapitalize="none"
-            autoComplete="email"
-            textContentType="emailAddress"
-            returnKeyType="next"
-          />
-          <Field
-            label="Password"
-            value={password}
-            onChangeText={setPassword}
-            secureTextEntry
-            autoCapitalize="none"
-            autoComplete={mode === 'sign-up' ? 'new-password' : 'current-password'}
-            textContentType={mode === 'sign-up' ? 'newPassword' : 'password'}
-            onSubmitEditing={() => void submit()}
-          />
+          </Card>
           {error ? <Notice tone="danger" title="Could not continue">{error}</Notice> : null}
           {message ? <Notice tone="success" title="Check your email">{message}</Notice> : null}
           <Button
             label={mode === 'sign-in' ? 'Sign in' : 'Create account'}
+            size="lg"
             fullWidth
             loading={busy}
             disabled={!supabaseConfigured}
@@ -173,3 +179,10 @@ export default function Account() {
     </Screen>
   );
 }
+
+const styles = StyleSheet.create({
+  modeRow: { flexDirection: 'row', gap: spacing.sm },
+  form: { gap: spacing.lg },
+  accountType: { gap: spacing.sm },
+  accountTypeRow: { flexDirection: 'row', gap: spacing.sm, flexWrap: 'wrap' },
+});
