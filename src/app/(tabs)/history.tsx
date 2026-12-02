@@ -7,6 +7,7 @@ import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { ChipRow, Field, SearchBar } from '@/components/ui/Controls';
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui/Feedback';
+import { Icon } from '@/components/ui/Icon';
 import { Header } from '@/components/ui/Screen';
 import type { ReceiptSummary } from '@/db/receipts';
 import { isValidIsoDate } from '@/domain/parser/dates';
@@ -96,7 +97,7 @@ export default function History() {
         <FlatList
           data={entries}
           keyExtractor={(e) => e.key}
-          contentContainerStyle={{ paddingHorizontal: spacing.xl, paddingBottom: spacing.huge }}
+          contentContainerStyle={{ paddingHorizontal: spacing.xl, paddingTop: spacing.xs, paddingBottom: spacing.huge }}
           refreshControl={<RefreshControl refreshing={false} onRefresh={reload} tintColor={colors.accent} />}
           keyboardShouldPersistTaps="handled"
           ListEmptyComponent={
@@ -119,10 +120,13 @@ export default function History() {
           renderItem={({ item, index }) =>
             item.type === 'header' ? (
               <View style={[styles.monthHeader, index > 0 && { marginTop: spacing.lg }]}>
-                <AppText variant="label" tone="muted">
-                  {item.label}
-                </AppText>
-                <AppText variant="label" tone="muted" style={{ fontVariant: ['tabular-nums'] }}>
+                <View style={styles.monthLabel}>
+                  <Icon name="calendar-outline" size={14} color={colors.inkSubtle} />
+                  <AppText variant="label" tone="muted">
+                    {item.label}
+                  </AppText>
+                </View>
+                <AppText variant="bodyStrong" tone="muted" style={{ fontVariant: ['tabular-nums'] }}>
                   {item.total}
                 </AppText>
               </View>
@@ -145,7 +149,8 @@ const isLastInGroup = (e: ListEntry[], i: number) => e[i + 1]?.type !== 'row';
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   top: { paddingHorizontal: spacing.xl, paddingTop: spacing.sm, paddingBottom: spacing.md, gap: spacing.md },
-  monthHeader: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: spacing.sm, paddingHorizontal: spacing.xs },
+  monthHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: spacing.sm, paddingHorizontal: spacing.xs },
+  monthLabel: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   rowWrap: {
     backgroundColor: colors.surface,
     borderLeftWidth: StyleSheet.hairlineWidth * 2,
