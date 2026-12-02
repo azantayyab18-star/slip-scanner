@@ -1,14 +1,15 @@
 import { router } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { AppText } from '@/components/ui/AppText';
 import { Notice } from '@/components/ui/Feedback';
+import { Icon } from '@/components/ui/Icon';
 import { Header, Screen } from '@/components/ui/Screen';
 import { assignLocalReceipts, countUnassignedReceipts } from '@/db/receipts';
 import { useApp } from '@/state/AppState';
-import { spacing } from '@/theme/tokens';
+import { colors, spacing } from '@/theme/tokens';
 
 export default function SyncLocal() {
   const {
@@ -73,7 +74,7 @@ export default function SyncLocal() {
       {error ? (
         <>
           <Notice tone="danger" title="Could not continue">{error}</Notice>
-          <Button label="Try again" variant="secondary" onPress={() => void loadCount()} />
+          <Button label="Try again" variant="secondary" size="lg" fullWidth onPress={() => void loadCount()} />
         </>
       ) : null}
       {count !== null && count > 0 ? (
@@ -82,23 +83,36 @@ export default function SyncLocal() {
             There are {count} receipts saved on this device. Choose whether to upload their structured details to your account.
           </AppText>
           <Card>
-            <View style={{ gap: spacing.sm }}>
-              <AppText variant="bodyStrong">What is included?</AppText>
-              <AppText variant="label" tone="muted">
-                Merchant, date, totals, VAT details, line items and your note.
-              </AppText>
-              <AppText variant="label" tone="muted">
-                Receipt photos and raw OCR text stay on this device and are never uploaded.
-              </AppText>
-              {organizationId ? (
-                <AppText variant="label" tone="muted">
-                  If you sync, the receipt details will be visible to administrators of {organizationName ?? 'your organisation'}.
+            <View style={styles.cardBody}>
+              <View style={styles.titleRow}>
+                <Icon name="document-text-outline" size={18} color={colors.accentInk} />
+                <AppText variant="bodyStrong">What is included?</AppText>
+              </View>
+              <View style={styles.point}>
+                <Icon name="checkmark-circle" size={18} color={colors.accent} />
+                <AppText variant="label" tone="muted" style={styles.pointText}>
+                  Merchant, date, totals, VAT details, line items and your note.
                 </AppText>
+              </View>
+              <View style={styles.point}>
+                <Icon name="shield-checkmark-outline" size={18} color={colors.accent} />
+                <AppText variant="label" tone="muted" style={styles.pointText}>
+                  Receipt photos and raw OCR text stay on this device and are never uploaded.
+                </AppText>
+              </View>
+              {organizationId ? (
+                <View style={styles.point}>
+                  <Icon name="people-outline" size={18} color={colors.accent} />
+                  <AppText variant="label" tone="muted" style={styles.pointText}>
+                    If you sync, the receipt details will be visible to administrators of {organizationName ?? 'your organisation'}.
+                  </AppText>
+                </View>
               ) : null}
             </View>
           </Card>
           <Button
             label="Sync existing receipt details"
+            size="lg"
             fullWidth
             loading={busy}
             onPress={() => void choose(true)}
@@ -106,6 +120,7 @@ export default function SyncLocal() {
           <Button
             label="Keep existing receipts on this device"
             variant="secondary"
+            size="lg"
             fullWidth
             disabled={busy}
             onPress={() => void choose(false)}
@@ -115,3 +130,10 @@ export default function SyncLocal() {
     </Screen>
   );
 }
+
+const styles = StyleSheet.create({
+  cardBody: { gap: spacing.md },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  point: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
+  pointText: { flex: 1 },
+});
