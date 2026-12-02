@@ -13,9 +13,9 @@ export interface Database {
         Relationships: [];
       };
       organization_members: {
-        Row: { organization_id: string; user_id: string; email: string; role: 'admin' | 'member'; joined_at: string };
-        Insert: { organization_id: string; user_id: string; email: string; role?: 'admin' | 'member'; joined_at?: string };
-        Update: { role?: 'admin' | 'member' };
+        Row: { organization_id: string; user_id: string; email: string; display_name: string | null; role: 'admin' | 'member'; joined_at: string };
+        Insert: { organization_id: string; user_id: string; email: string; display_name?: string | null; role?: 'admin' | 'member'; joined_at?: string };
+        Update: { display_name?: string | null; role?: 'admin' | 'member' };
         Relationships: [];
       };
       organization_invitations: {
@@ -23,6 +23,7 @@ export interface Database {
           id: string;
           organization_id: string;
           email: string;
+          display_name: string | null;
           invited_by: string;
           created_at: string;
           expires_at: string;
@@ -32,12 +33,13 @@ export interface Database {
           id?: string;
           organization_id: string;
           email: string;
+          display_name?: string | null;
           invited_by: string;
           created_at?: string;
           expires_at?: string;
           accepted_at?: string | null;
         };
-        Update: { accepted_at?: string | null };
+        Update: { display_name?: string | null; accepted_at?: string | null };
         Relationships: [];
       };
       receipt_records: {

@@ -23,6 +23,13 @@ export interface SharedReceipt {
   payload: CloudReceiptPayload;
 }
 
+export interface OrganizationMember {
+  userId: string;
+  email: string;
+  displayName: string | null;
+  role: 'admin' | 'member';
+}
+
 export interface ReceiptSyncResult {
   uploaded: number;
   downloaded: number;
@@ -121,5 +128,20 @@ export async function listSharedReceipts(organizationId: string): Promise<Shared
     createdAt: record.created_at,
     updatedAt: record.updated_at,
     payload: record.payload,
+  }));
+}
+
+export async function listOrganizationMembers(organizationId: string): Promise<OrganizationMember[]> {
+  const { data, error } = await requireSupabase()
+    .from('organization_members')
+    .select('user_id, email, display_name, role')
+    .eq('organization_id', organizationId)
+    .order('joined_at', { ascending: true });
+  if (error) throw error;
+  return data.map((member) => ({
+    userId: member.user_id,
+    email: member.email,
+    displayName: member.display_name,
+    role: member.role,
   }));
 }

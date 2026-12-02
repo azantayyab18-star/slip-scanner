@@ -196,10 +196,11 @@ async function supabaseAdmin(path, options = {}) {
   return data;
 }
 
-async function sendInvitationEmail(email, organizationName) {
+async function sendInvitationEmail(email, organizationName, memberName) {
   const appUrl = new URL(INVITE_APP_URL);
   appUrl.searchParams.set('email', email);
   const org = escapeHtml(organizationName);
+  const name = escapeHtml(memberName);
   const recipient = escapeHtml(email);
   const link = escapeHtml(appUrl.toString());
   const fromEmail = INVITE_FROM_EMAIL.match(/<([^>]+)>/)?.[1]?.trim() || INVITE_FROM_EMAIL.trim();
@@ -216,8 +217,8 @@ async function sendInvitationEmail(email, organizationName) {
         sender: { name: 'Receiptly', email: fromEmail },
         to: [{ email }],
         subject: `Invitation to join ${organizationName.replace(/[\r\n]/g, ' ')} on Receiptly`,
-        htmlContent: `<p>You have been invited to join <strong>${org}</strong> on Receiptly.</p><p><a href="${link}">Open Receiptly</a>, then sign in or create an account using ${recipient}.</p><p>Receipt details shared by team members are visible to the organisation's administrators. Receipt photos stay on each member's device.</p>`,
-        textContent: `You have been invited to join ${organizationName} on Receiptly. Open ${appUrl.toString()} and sign in or create an account using ${email}.`,
+        htmlContent: `<p>Hi <strong>${name}</strong>,</p><p>You have been invited to join <strong>${org}</strong> on Receiptly.</p><p><a href="${link}">Open Receiptly</a>, then sign in or create an account using ${recipient}.</p><p>Receipt details shared by team members are visible to the organisation's administrators. Receipt photos stay on each member's device.</p>`,
+        textContent: `Hi ${memberName}, you have been invited to join ${organizationName} on Receiptly. Open ${appUrl.toString()} and sign in or create an account using ${email}.`,
       }),
       signal: AbortSignal.timeout(10_000),
     });
@@ -235,11 +236,15 @@ async function inviteOrganizationMember(req, body) {
   if (!INVITATIONS_READY) throw Object.assign(new Error('Organization invitations are not configured'), { status: 503 });
   const organizationId = typeof body?.organizationId === 'string' ? body.organizationId : '';
   const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
+  const memberName = typeof body?.name === 'string' ? body.name.replace(/\s+/g, ' ').trim() : '';
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(organizationId)) {
     throw Object.assign(new Error('A valid organization ID is required'), { status: 400 });
   }
   if (email.length > 320 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     throw Object.assign(new Error('A valid email address is required'), { status: 400 });
+  }
+  if (memberName.length < 1 || memberName.length > 80) {
+    throw Object.assign(new Error('A member name between 1 and 80 characters is required'), { status: 400 });
   }
 
   const authorization = req.headers.authorization || '';
@@ -295,7 +300,7 @@ async function inviteOrganizationMember(req, body) {
     invitationId = invitations[0].id;
     await supabaseAdmin(`/rest/v1/organization_invitations?id=eq.${encodeURIComponent(invitationId)}`, {
       method: 'PATCH',
-      body: JSON.stringify({ expires_at: expiresAt, invited_by: user.id }),
+      body: JSON.stringify({ expires_at: expiresAt, invited_by: user.id, display_name: memberName }),
     });
   } else {
     const inserted = await supabaseAdmin('/rest/v1/organization_invitations', {
@@ -304,6 +309,7 @@ async function inviteOrganizationMember(req, body) {
       body: JSON.stringify({
         organization_id: organizationId,
         email,
+        display_name: memberName,
         invited_by: user.id,
         expires_at: expiresAt,
       }),
@@ -314,7 +320,7 @@ async function inviteOrganizationMember(req, body) {
   if (!invitationId) throw Object.assign(new Error('Could not create the organization invitation'), { status: 502 });
 
   try {
-    await sendInvitationEmail(email, organizations[0].name);
+    await sendInvitationEmail(email, organizations[0].name, memberName);
   } catch (error) {
     if (created) {
       try {

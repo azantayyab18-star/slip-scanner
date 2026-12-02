@@ -14,6 +14,7 @@ import { spacing } from '@/theme/tokens';
 interface Member {
   user_id: string;
   email: string;
+  display_name: string | null;
   role: 'admin' | 'member';
   joined_at: string;
 }
@@ -21,6 +22,7 @@ interface Member {
 interface Invitation {
   id: string;
   email: string;
+  display_name: string | null;
   created_at: string;
   expires_at: string;
   accepted_at: string | null;
@@ -30,6 +32,7 @@ export default function OrganizationMembers() {
   const { organizationId, organizationName, organizationRole, session } = useApp();
   const [members, setMembers] = useState<Member[]>([]);
   const [invitations, setInvitations] = useState<Invitation[]>([]);
+  const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -43,12 +46,12 @@ export default function OrganizationMembers() {
       const [memberResult, invitationResult] = await Promise.all([
         client
           .from('organization_members')
-          .select('user_id, email, role, joined_at')
+          .select('user_id, email, display_name, role, joined_at')
           .eq('organization_id', organizationId)
           .order('joined_at', { ascending: true }),
         client
           .from('organization_invitations')
-          .select('id, email, created_at, expires_at, accepted_at')
+          .select('id, email, display_name, created_at, expires_at, accepted_at')
           .eq('organization_id', organizationId)
           .is('accepted_at', null)
           .order('created_at', { ascending: false }),
@@ -71,7 +74,16 @@ export default function OrganizationMembers() {
   }, [load]);
 
   const invite = async () => {
+    const memberName = name.replace(/\s+/g, ' ').trim();
     const invitedEmail = email.trim().toLowerCase();
+    if (!memberName) {
+      setError('Enter the member’s name.');
+      return;
+    }
+    if (memberName.length > 80) {
+      setError('The member’s name must be 80 characters or fewer.');
+      return;
+    }
     if (!invitedEmail.includes('@')) {
       setError('Enter a valid email address.');
       return;
@@ -91,14 +103,15 @@ export default function OrganizationMembers() {
           'x-receiptly-token': AI_BACKEND.token,
           Authorization: `Bearer ${session?.access_token ?? ''}`,
         },
-        body: JSON.stringify({ organizationId, email: invitedEmail }),
+        body: JSON.stringify({ organizationId, email: invitedEmail, name: memberName }),
       });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) {
         throw new Error(typeof result.error === 'string' ? result.error : 'Could not send the invitation.');
       }
+      setName('');
       setEmail('');
-      setMessage(`Invitation sent to ${invitedEmail}.`);
+      setMessage(`Invitation sent to ${memberName} (${invitedEmail}).`);
       await load();
     } catch (inviteError) {
       setError((inviteError as Error).message || 'Could not send the invitation.');
@@ -108,7 +121,8 @@ export default function OrganizationMembers() {
   };
 
   const removeMember = (member: Member) => {
-    Alert.alert('Remove this member?', `${member.email} will lose access to organization receipts.`, [
+    const label = member.display_name ?? member.email;
+    Alert.alert('Remove this member?', `${label} will lose access to organization receipts.`, [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Remove member',
@@ -159,8 +173,18 @@ export default function OrganizationMembers() {
             </Notice>
           ) : null}
           <Field
+            label="Member name"
+            value={name}
+            onChangeText={setName}
+            placeholder="e.g. Jane Murphy"
+            autoCapitalize="words"
+            maxLength={80}
+            autoComplete="name"
+          />
+          <Field
             label="Member email"
             value={email}
+            placeholder="name@example.com"
             onChangeText={setEmail}
             keyboardType="email-address"
             autoCapitalize="none"
@@ -184,8 +208,9 @@ export default function OrganizationMembers() {
         <Card key={member.user_id} padded={false} style={styles.memberCard}>
           <ListRow
             icon={member.role === 'admin' ? 'shield-checkmark-outline' : 'person-outline'}
-            title={member.email}
-            detail={member.role === 'admin' ? 'Administrator' : 'Member'}
+            title={member.display_name ?? member.email}
+            detail={member.email}
+            value={member.role === 'admin' ? 'Administrator' : 'Member'}
           />
           {member.role === 'member' ? (
             <>
@@ -211,8 +236,9 @@ export default function OrganizationMembers() {
             <View key={invitation.id}>
               <ListRow
                 icon="mail-outline"
-                title={invitation.email}
-                detail={`Expires ${new Date(invitation.expires_at).toLocaleDateString()}`}
+                title={invitation.display_name ?? invitation.email}
+                detail={invitation.email}
+                value={`Expires ${new Date(invitation.expires_at).toLocaleDateString()}`}
               />
               {index < invitations.length - 1 ? <Divider /> : null}
             </View>
