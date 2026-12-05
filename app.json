@@ -10,13 +10,13 @@
     "backgroundColor": "#FAF8F4",
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "com.receiptly.app",
+      "bundleIdentifier": "com.azan890.receiptly",
       "config": {
         "usesNonExemptEncryption": false
       }
     },
     "android": {
-      "package": "com.receiptly.app",
+      "package": "com.azan890.receiptly",
       "adaptiveIcon": {
         "backgroundColor": "#FAF8F4",
         "foregroundImage": "./assets/android-icon-foreground.png",

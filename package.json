@@ -8,7 +8,7 @@
     "@react-native-async-storage/async-storage": "2.2.0",
     "@react-native-ml-kit/text-recognition": "^2.0.0",
     "@supabase/supabase-js": "^2.119.2",
-    "expo": "~58.1.0",
+    "expo": "~58.1.1",
     "expo-asset": "~58.0.18",
     "expo-build-properties": "~58.0.12",
     "expo-camera": "~58.0.14",
@@ -21,7 +21,7 @@
     "expo-image-picker": "~58.0.10",
     "expo-linking": "~58.0.17",
     "expo-navigation-bar": "~58.0.4",
-    "expo-router": "~58.0.33",
+    "expo-router": "~58.0.34",
     "expo-sharing": "~58.0.24",
     "expo-splash-screen": "~58.0.15",
     "expo-sqlite": "~58.0.18",
@@ -83,6 +83,15 @@
         }
       }
     ]
+  },
+  "expo": {
+    "doctor": {
+      "reactNativeDirectoryCheck": {
+        "exclude": [
+          "@react-native-ml-kit/text-recognition"
+        ]
+      }
+    }
   },
   "private": true
 }
