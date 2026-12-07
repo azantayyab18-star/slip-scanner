@@ -11,6 +11,8 @@ expo-env.d.ts
 
 # Native
 .kotlin/
+# App Store Connect API keys (never commit)
+keys/
 *.orig.*
 *.jks
 *.p8
