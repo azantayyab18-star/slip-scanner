@@ -80,6 +80,12 @@ The app supports individual accounts and organisation administrators. Admins cre
 
 The app requests `receiptly://auth/callback` for signup confirmation, confirmation resends, and password resets. If an email opens a `localhost` page, check the allowed Redirect URLs and the confirmation email template (it should use Supabase's `{{ .ConfirmationURL }}`); links already sent before fixing the settings may still use the old redirect or be expired. Request a fresh link after updating settings and installing a current app build.
 
+### Deleting an account
+
+Signed-in users can delete their account from **Settings → Delete account**. The app calls `DELETE /v1/account` on the Render backend. The backend verifies the Supabase access token and deletes the auth user with the service-role key; the database's cascading foreign keys remove the user's synced receipts, organisation memberships and invitations. An organisation the user created is deleted, and other members' receipts in it become personal (the organisation link is cleared). Receipts and photos saved on the device are not deleted by this action.
+
+The Render service already needs `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` for invitations; account deletion reuses them. Deploy the updated `server/index.mjs` before shipping an app build that shows this option.
+
 ### Email invitations
 
 The existing Render backend sends invitations. Configure these server-only Render environment variables:

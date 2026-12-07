@@ -394,6 +394,34 @@ async function renameOrganizationMember(req, memberId, body) {
   };
 }
 
+/**
+ * Permanently delete the signed-in user's account.
+ *
+ * public.* tables reference auth.users with `on delete cascade`, so removing
+ * the auth user also removes their memberships, invitations and synced
+ * receipt records. Organisations they created are deleted; other members'
+ * receipts in those organisations lose the organisation link (set null).
+ */
+async function deleteAccount(req) {
+  if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
+    throw Object.assign(new Error('Account deletion is not configured'), { status: 503 });
+  }
+  const user = await requireAuthenticatedUser(req, 'deleting your account');
+  try {
+    await supabaseAdmin(`/auth/v1/admin/users/${encodeURIComponent(user.id)}`, {
+      method: 'DELETE',
+      // Supabase reads this from the JSON body; false performs a hard delete.
+      body: JSON.stringify({ should_soft_delete: false }),
+    });
+  } catch (error) {
+    // A missing auth user means the account is already gone: deletion is idempotent.
+    if (error.status !== 404) {
+      throw Object.assign(new Error('Could not delete the account'), { status: 502 });
+    }
+  }
+  return { ok: true };
+}
+
 const server = createServer(async (req, res) => {
   try {
     const pathname = (req.url || '').split('?')[0];
@@ -405,8 +433,13 @@ const server = createServer(async (req, res) => {
       : null;
     const isInvite = req.method === 'POST' && pathname === '/v1/org/invitations';
     const isParse = req.method === 'POST' && pathname === '/v1/parse-receipt';
-    if (!renameMatch && !isInvite && !isParse) return send(res, 404, { error: 'Not found' });
+    const isDeleteAccount = req.method === 'DELETE' && pathname === '/v1/account';
+    if (!renameMatch && !isInvite && !isParse && !isDeleteAccount) return send(res, 404, { error: 'Not found' });
     if (rateLimited(req.socket.remoteAddress || 'unknown')) return send(res, 429, { error: 'Too many requests' });
+
+    if (isDeleteAccount) {
+      return send(res, 200, await deleteAccount(req));
+    }
 
     const body = await readJson(req);
     if (renameMatch) {
@@ -428,7 +461,7 @@ const server = createServer(async (req, res) => {
   }
 });
 
-export { renameOrganizationMember };
+export { renameOrganizationMember, deleteAccount };
 
 const isMainModule = Boolean(process.argv[1]) && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (isMainModule) {

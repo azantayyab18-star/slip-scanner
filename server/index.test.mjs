@@ -5,7 +5,7 @@ process.env.SUPABASE_URL = 'https://supabase.example.test';
 process.env.SUPABASE_SERVICE_ROLE_KEY = 'service-role-key';
 process.env.RECEIPTLY_CLIENT_TOKEN = '';
 
-const { renameOrganizationMember } = await import('./index.mjs');
+const { renameOrganizationMember, deleteAccount } = await import('./index.mjs');
 
 function jsonResponse(status, data) {
   const body = data === null ? '' : JSON.stringify(data);
@@ -17,13 +17,18 @@ function jsonResponse(status, data) {
   };
 }
 
-function installFetch({ user = null, membership = null, target = null, updated = null } = {}) {
+function installFetch({ user = null, membership = null, target = null, updated = null, deleteStatus = 200 } = {}) {
   const calls = [];
   globalThis.fetch = async (input, options = {}) => {
     const url = new URL(typeof input === 'string' ? input : input.url);
     calls.push({ url: url.toString(), method: options.method || 'GET', body: options.body });
     if (url.pathname === '/auth/v1/user') {
       return user ? jsonResponse(200, user) : jsonResponse(401, { error: 'invalid session' });
+    }
+    if (url.pathname.startsWith('/auth/v1/admin/users/')) {
+      return deleteStatus >= 200 && deleteStatus < 300
+        ? jsonResponse(deleteStatus, {})
+        : jsonResponse(deleteStatus, { error: 'delete failed' });
     }
     if (url.pathname === '/rest/v1/organization_members') {
       if ((options.method || 'GET') === 'PATCH') {
@@ -147,4 +152,50 @@ test('an unauthenticated request is rejected', async () => {
     (error) => error.status === 401,
   );
   assert.equal(calls.length, 0);
+});
+
+test('deleting an account removes the Supabase auth user', async () => {
+  const calls = installFetch({ user: admin });
+
+  assert.deepEqual(await deleteAccount(request()), { ok: true });
+
+  const deletion = calls.find((call) => call.method === 'DELETE');
+  assert.ok(deletion);
+  assert.equal(deletion.url, 'https://supabase.example.test/auth/v1/admin/users/admin-user');
+  assert.deepEqual(JSON.parse(deletion.body), { should_soft_delete: false });
+});
+
+test('account deletion requires a valid session', async () => {
+  const calls = installFetch({ user: admin });
+
+  await assert.rejects(
+    () => deleteAccount(request(null)),
+    (error) => error.status === 401,
+  );
+  assert.equal(calls.length, 0);
+});
+
+test('an expired session cannot delete an account', async () => {
+  const calls = installFetch({ user: null });
+
+  await assert.rejects(
+    () => deleteAccount(request()),
+    (error) => error.status === 401,
+  );
+  assert.equal(calls.some((call) => call.method === 'DELETE'), false);
+});
+
+test('a Supabase deletion failure is reported as 502', async () => {
+  installFetch({ user: admin, deleteStatus: 500 });
+
+  await assert.rejects(
+    () => deleteAccount(request()),
+    (error) => error.status === 502,
+  );
+});
+
+test('an account that is already gone is treated as deleted', async () => {
+  installFetch({ user: admin, deleteStatus: 404 });
+
+  assert.deepEqual(await deleteAccount(request()), { ok: true });
 });

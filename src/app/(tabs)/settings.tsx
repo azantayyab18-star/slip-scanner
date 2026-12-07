@@ -32,9 +32,11 @@ export default function Settings() {
     syncError,
     syncReceipts,
     signOut,
+    deleteAccount,
   } = useApp();
   const [count, setCount] = useState<number | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [deletingAccount, setDeletingAccount] = useState(false);
 
   useEffect(() => {
     countReceipts(db, session?.user.id).then(setCount).catch(() => setCount(null));
@@ -85,6 +87,27 @@ export default function Settings() {
       },
     ]);
 
+  const confirmDeleteAccount = () => {
+    if (deletingAccount) return;
+    Alert.alert(
+      'Delete your account?',
+      'This permanently deletes your Receiptly account and the receipt details synced to our servers. If you created an organisation, it will be deleted and its members removed. Receipts saved on this device stay on this device. This cannot be undone.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete account',
+          style: 'destructive',
+          onPress: () => {
+            setDeletingAccount(true);
+            void deleteAccount()
+              .catch((error: Error) => Alert.alert('Could not delete account', error.message))
+              .finally(() => setDeletingAccount(false));
+          },
+        },
+      ],
+    );
+  };
+
   return (
     <Screen keyboard>
       <Header title="Settings" back />
@@ -128,6 +151,14 @@ export default function Settings() {
               },
             ]);
           }}
+        />
+        <Divider />
+        <ListRow
+          icon="trash-outline"
+          title={deletingAccount ? 'Deleting account…' : 'Delete account'}
+          detail="Permanently delete your account and synced data"
+          destructive
+          onPress={deletingAccount ? undefined : confirmDeleteAccount}
         />
       </Card>
       {syncError ? (

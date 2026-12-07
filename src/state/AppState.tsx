@@ -10,6 +10,7 @@ import type { Db } from '@/db/schema';
 import { requireSupabase, supabase } from '@/services/supabase';
 import { isSupportedTokenType, parseAuthLink } from '@/services/authLink';
 import { syncPendingReceiptChanges } from '@/services/receiptSync';
+import { deleteAccount as deleteAccountRequest } from '@/services/accountApi';
 
 interface AppState {
   db: Db;
@@ -34,6 +35,7 @@ interface AppState {
     ownerUserId?: string,
   ) => Promise<void>;
   signOut: () => Promise<void>;
+  deleteAccount: () => Promise<void>;
   dataVersion: number;
   notifyDataChanged: () => void;
   locale: string;
@@ -282,6 +284,13 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     if (error) throw error;
   }, []);
 
+  const deleteAccount = useCallback(async () => {
+    await deleteAccountRequest();
+    // The auth user is gone, so only the local session can be cleared.
+    const { error } = await requireSupabase().auth.signOut({ scope: 'local' });
+    if (error) throw error;
+  }, []);
+
   const notifyDataChanged = useCallback(() => setVersion((version) => version + 1), []);
   const locale = REGIONS.find((region) => region.code === settings.region)?.locale ?? 'en-IE';
   const accountTypeValue = session?.user.user_metadata?.account_type;
@@ -306,6 +315,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       organizationLoaded,
       updateOrganizationContext,
       signOut,
+      deleteAccount,
       dataVersion,
       notifyDataChanged,
       locale,
@@ -327,6 +337,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       organizationLoaded,
       updateOrganizationContext,
       signOut,
+      deleteAccount,
       dataVersion,
       notifyDataChanged,
       locale,
