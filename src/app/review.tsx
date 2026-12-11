@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Pressable, StyleSheet, View } from 'react-native';
 import { VAT_STATUS_META, VAT_TREATMENT_LABEL } from '@/components/receipt/VatBadge';
 import { AppText } from '@/components/ui/AppText';
@@ -84,6 +84,7 @@ export default function Review() {
   const [imageUri, setImageUri] = useState<string | null>(pending?.imageUri ?? null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const [showRaw, setShowRaw] = useState(false);
   const [original, setOriginal] = useState<{ rawText: string; source: ReceiptDraft['source'] }>({
     rawText: pending?.draft.rawText ?? '',
@@ -205,7 +206,9 @@ export default function Review() {
   const canSave = !hasBlockingIssues(issues) && !Object.values(fieldErrors).some(Boolean) && !saving;
 
   const save = async () => {
-    if (!canSave || parsed.total === null) return;
+    // Ref guard guarantees one insert even if two taps land before state updates.
+    if (!canSave || parsed.total === null || savingRef.current) return;
+    savingRef.current = true;
     setSaving(true);
     try {
       const input: ReceiptInput = {
@@ -238,6 +241,7 @@ export default function Review() {
     } catch (e) {
       Alert.alert('Could not save', (e as Error).message || 'Please try again.');
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
