@@ -106,7 +106,7 @@ export default function Account() {
 
   return (
     <Screen keyboard>
-      <Header title="Welcome to Receiptly" subtitle="Sign in or create your account" />
+      <Header title="Welcome to Slipora" subtitle="Sign in or create your account" />
       {!supabaseConfigured ? (
         <Notice tone="warning" title="Account service is not configured">
           Add EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY to the app environment, then rebuild the app.

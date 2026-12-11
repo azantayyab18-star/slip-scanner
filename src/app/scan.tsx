@@ -20,6 +20,7 @@ export default function Scan() {
   const [flash, setFlash] = useState<FlashMode>('off');
   const [capturing, setCapturing] = useState(false);
   const [photo, setPhoto] = useState<string | null>(null);
+  const [usingPhoto, setUsingPhoto] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const { pick } = useImportPhoto();
 
@@ -98,13 +99,23 @@ export default function Scan() {
             Is the whole receipt sharp and readable, including the totals?
           </AppText>
           <View style={styles.reviewBar}>
-            <Button label="Retake" icon="refresh" variant="secondary" size="lg" style={{ flex: 1 }} onPress={() => setPhoto(null)} />
+            <Button label="Retake" icon="refresh" variant="secondary" size="lg" style={{ flex: 1 }} onPress={() => {
+              setPhoto(null);
+              setUsingPhoto(false);
+              // The camera remounts; wait for onCameraReady again before allowing a capture.
+              setReady(false);
+            }} />
             <Button
               label="Use photo"
               icon="checkmark"
               size="lg"
               style={{ flex: 1 }}
-              onPress={() => router.replace({ pathname: '/process', params: { uri: photo } })}
+              loading={usingPhoto}
+              onPress={() => {
+                if (!photo || usingPhoto) return;
+                setUsingPhoto(true);
+                router.replace({ pathname: '/process', params: { uri: photo } });
+              }}
             />
           </View>
         </SafeAreaView>

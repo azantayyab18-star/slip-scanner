@@ -3,7 +3,7 @@
  * in app.json for the native display name).
  */
 export const APP_CONFIG = {
-  name: 'Receiptly',
+  name: 'Slipora',
   tagline: 'Scan · Track · Save',
   defaultCurrency: 'EUR',
   defaultRegion: 'IE',

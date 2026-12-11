@@ -91,7 +91,7 @@ export default function Settings() {
     if (deletingAccount) return;
     Alert.alert(
       'Delete your account?',
-      'This permanently deletes your Receiptly account and the receipt details synced to our servers. If you created an organisation, it will be deleted and its members removed. Receipts saved on this device stay on this device. This cannot be undone.',
+      'This permanently deletes your Slipora account and the receipt details synced to our servers. If you created an organisation, it will be deleted and its members removed. Receipts saved on this device stay on this device. This cannot be undone.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
