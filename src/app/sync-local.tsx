@@ -91,7 +91,7 @@ export default function SyncLocal() {
               <View style={styles.point}>
                 <Icon name="checkmark-circle" size={18} color={colors.accent} />
                 <AppText variant="label" tone="muted" style={styles.pointText}>
-                  Merchant, date, totals, VAT details, line items and your note.
+                  Merchant, date, totals, VAT details and your note.
                 </AppText>
               </View>
               <View style={styles.point}>

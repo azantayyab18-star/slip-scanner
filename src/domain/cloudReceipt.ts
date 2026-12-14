@@ -1,4 +1,4 @@
-import type { Receipt, ReceiptItem, VatLine, VatStatus, VatTreatment, ExtractionSource } from './types';
+import type { Receipt, VatLine, VatStatus, VatTreatment, ExtractionSource } from './types';
 
 export interface CloudReceiptPayload {
   merchant: string | null;
@@ -10,7 +10,6 @@ export interface CloudReceiptPayload {
   total: number;
   vatStatus: VatStatus;
   vatTreatment: VatTreatment;
-  items: ReceiptItem[];
   vatLines: VatLine[];
   source: ExtractionSource;
   note: string | null;
@@ -29,13 +28,6 @@ export function toCloudReceiptPayload(receipt: Receipt): CloudReceiptPayload {
     total: receipt.total,
     vatStatus: receipt.vatStatus,
     vatTreatment: receipt.vatTreatment,
-    items: receipt.items.map((item) => ({
-      description: item.description,
-      quantity: item.quantity,
-      unitPrice: item.unitPrice,
-      amount: item.amount,
-      vatCode: item.vatCode,
-    })),
     vatLines: receipt.vatLines.map((line) => ({
       code: line.code,
       rateBp: line.rateBp,

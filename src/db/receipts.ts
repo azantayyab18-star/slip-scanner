@@ -1,4 +1,4 @@
-import type { Receipt, ReceiptItem, VatLine, VatStatus, VatTreatment, ExtractionSource } from '../domain/types';
+import type { Receipt, VatLine, VatStatus, VatTreatment, ExtractionSource } from '../domain/types';
 import type { Db, SqlParam } from './schema';
 
 interface ReceiptRow {
@@ -23,15 +23,6 @@ interface ReceiptRow {
   cloud_sync_status: 'local_only' | 'pending' | 'synced';
 }
 
-interface ItemRow {
-  receipt_id: string;
-  description: string;
-  quantity: number | null;
-  unit_price_minor: number | null;
-  amount_minor: number;
-  vat_code: string | null;
-}
-
 interface VatRow {
   receipt_id: string;
   code: string | null;
@@ -44,8 +35,8 @@ interface VatRow {
 
 export type ReceiptInput = Omit<Receipt, 'id' | 'createdAt' | 'updatedAt'>;
 
-/** Lightweight row for lists and statistics (no items/raw text). */
-export type ReceiptSummary = Omit<Receipt, 'items' | 'vatLines' | 'rawText'> & { itemCount: number; organizationId: string | null };
+/** Lightweight row for lists and statistics (no raw text). */
+export type ReceiptSummary = Omit<Receipt, 'vatLines' | 'rawText'> & { organizationId: string | null };
 
 export interface ReceiptOwnership {
   ownerUserId: string | null;
@@ -58,7 +49,7 @@ export function newId(): string {
   return `r_${Date.now().toString(36)}_${rand}`;
 }
 
-function rowToSummary(r: ReceiptRow & { item_count?: number }): ReceiptSummary {
+function rowToSummary(r: ReceiptRow): ReceiptSummary {
   return {
     id: r.id,
     merchant: r.merchant,
@@ -75,23 +66,17 @@ function rowToSummary(r: ReceiptRow & { item_count?: number }): ReceiptSummary {
     note: r.note,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
-    itemCount: r.item_count ?? 0,
     organizationId: r.organization_id,
     ownerUserId: r.owner_user_id,
     cloudSyncStatus: r.cloud_sync_status,
   };
 }
 
-async function writeChildren(db: Db, id: string, items: ReceiptItem[], vatLines: VatLine[]) {
+async function writeChildren(db: Db, id: string, vatLines: VatLine[]) {
+  // Old receipts may still have item rows from earlier app versions. They are left in
+  // place on insert, and cleaned up when the receipt is updated or deleted.
   await db.runAsync('DELETE FROM receipt_items WHERE receipt_id = ?', [id]);
   await db.runAsync('DELETE FROM vat_lines WHERE receipt_id = ?', [id]);
-  for (const [i, it] of items.entries()) {
-    await db.runAsync(
-      `INSERT INTO receipt_items (receipt_id, position, description, quantity, unit_price_minor, amount_minor, vat_code)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [id, i, it.description, it.quantity, it.unitPrice, it.amount, it.vatCode],
-    );
-  }
   for (const [i, l] of vatLines.entries()) {
     await db.runAsync(
       `INSERT INTO vat_lines (receipt_id, position, code, rate_bp, net_minor, vat_minor, gross_minor, source)
@@ -141,7 +126,7 @@ export async function insertReceipt(
         ownership.cloudSyncStatus ?? (ownership.ownerUserId ? 'pending' : 'local_only'),
       ],
     );
-    await writeChildren(db, id, input.items, input.vatLines);
+    await writeChildren(db, id, input.vatLines);
   });
   return id;
 }
@@ -177,28 +162,19 @@ export async function updateReceipt(
           [...receiptParams(input), now, id],
         );
     if (res.changes === 0) throw new Error('Receipt not found');
-    await writeChildren(db, id, input.items, input.vatLines);
+    await writeChildren(db, id, input.vatLines);
   });
 }
 
 export async function getReceipt(db: Db, id: string): Promise<Receipt | null> {
   const row = await db.getFirstAsync<ReceiptRow>('SELECT * FROM receipts WHERE id = ?', [id]);
   if (!row) return null;
-  const items = await db.getAllAsync<ItemRow>('SELECT * FROM receipt_items WHERE receipt_id = ? ORDER BY position', [id]);
   const vat = await db.getAllAsync<VatRow>('SELECT * FROM vat_lines WHERE receipt_id = ? ORDER BY position', [id]);
-  const { itemCount: _ignored, ...summary } = rowToSummary(row);
   return {
-    ...summary,
+    ...rowToSummary(row),
     ownerUserId: row.owner_user_id,
     cloudSyncStatus: row.cloud_sync_status,
     rawText: row.raw_text,
-    items: items.map((i) => ({
-      description: i.description,
-      quantity: i.quantity,
-      unitPrice: i.unit_price_minor,
-      amount: i.amount_minor,
-      vatCode: i.vat_code,
-    })),
     vatLines: vat.map((v) => ({
       code: v.code,
       rateBp: v.rate_bp,
@@ -227,10 +203,8 @@ export async function listReceipts(db: Db, filter: ListFilter = {}): Promise<Rec
   const params: SqlParam[] = [];
   if (filter.search?.trim()) {
     const q = `%${filter.search.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-    where.push(
-      `(r.merchant LIKE ? ESCAPE '\\' OR r.note LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM receipt_items i WHERE i.receipt_id = r.id AND i.description LIKE ? ESCAPE '\\'))`,
-    );
-    params.push(q, q, q);
+    where.push(`(r.merchant LIKE ? ESCAPE '\\' OR r.note LIKE ? ESCAPE '\\')`);
+    params.push(q, q);
   }
   if (filter.from) {
     where.push(`${EFFECTIVE_DATE} >= ?`);
@@ -258,11 +232,11 @@ export async function listReceipts(db: Db, filter: ListFilter = {}): Promise<Rec
       params.push(filter.ownerUserId);
     }
   }
-  const sql = `SELECT r.*, (SELECT COUNT(*) FROM receipt_items i WHERE i.receipt_id = r.id) AS item_count
+  const sql = `SELECT r.*
     FROM receipts r ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
     ORDER BY ${EFFECTIVE_DATE} DESC, r.created_at DESC
     ${filter.limit ? `LIMIT ${Math.max(1, Math.floor(filter.limit))}` : ''}`;
-  const rows = await db.getAllAsync<ReceiptRow & { item_count: number }>(sql, params);
+  const rows = await db.getAllAsync<ReceiptRow>(sql, params);
   return rows.map(rowToSummary);
 }
 

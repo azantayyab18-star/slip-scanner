@@ -10,9 +10,6 @@ function expectLidl(rows: string | string[]) {
   expect(d.merchant).toBe('Lidl');
   expect(d.date).toBe('2010-10-23');
   expect(d.total).toBe(1536);
-  expect(d.items.map((i) => i.description)).toEqual(LIDL_ITEMS.map(([n]) => n));
-  expect(d.items.reduce((s, i) => s + i.amount, 0)).toBe(1536);
-  expect(d.items.map((i) => i.vatCode).join('')).toBe('AAAAAAAACBBCC');
   expect(d.vat).toBe(108);
   expect(d.vatStatus).toBe('printed');
   expect(d.vatTreatment).toBe('mixed');
@@ -78,11 +75,6 @@ describe('real receipt: McMahons café (Clover)', () => {
     expect(d.merchant).toBe('McMahons of Botanic Avenue');
     expect(d.date).toBe('2026-10-11');
     expect(d.total).toBe(1500);
-    expect(d.items).toEqual([
-      { description: 'Cappuccino', quantity: 2, unitPrice: 390, amount: 780, vatCode: null },
-      { description: 'Loaf Cake', quantity: 1, unitPrice: 420, amount: 420, vatCode: null },
-      { description: 'Cookies (2)', quantity: 1, unitPrice: 300, amount: 300, vatCode: null },
-    ]);
     expect(d.vat).toBe(124);
     expect(d.vatStatus).toBe('printed');
     expect(d.vatLines).toEqual([{ code: null, rateBp: 900, net: 1376, vat: 124, gross: 1500, source: 'printed' }]);
@@ -97,10 +89,9 @@ describe('discounts', () => {
     return { d, issues: validateReceipt(d, { region: 'IE', today: opts.today }).filter((i) => i.severity !== 'info').map((i) => i.code) };
   };
 
-  test('individual discount lines are summed and kept out of items', () => {
+  test('individual discount lines are summed', () => {
     const { d, issues } = check(DISCOUNTS.lineDiscounts);
     expect(d.discount).toBe(149);
-    expect(d.items.map((i) => i.description)).toEqual(['Milk', 'Bread', 'Coffee']);
     expect(d.total).toBe(891);
     expect(d.vatLines).toEqual([]); // "10%" on the staff discount is not a VAT rate
     expect(issues).toEqual([]);
@@ -111,7 +102,6 @@ describe('discounts', () => {
     expect(d.merchant).toBe('Tesco');
     expect(d.discount).toBe(150);
     expect(d.total).toBe(599);
-    expect(d.items.map((i) => i.description)).toEqual(['Butter', 'Cheese']);
     expect(issues).toEqual([]);
   });
 
@@ -130,21 +120,12 @@ describe('discounts', () => {
 });
 
 describe('real receipt: Lidl Plus, crumpled (exact on-device OCR text)', () => {
-  test('all items, coupons as discount, VAT table, no warnings', () => {
+  test('coupons as discount, VAT table, no warnings', () => {
     const d = parseReceiptText(LIDL_PLUS_OCR, opts);
     expect(d.merchant).toBe('Lidl');
     expect(d.date).toBe('2022-09-07');
     expect(d.total).toBe(3140);
     expect(d.discount).toBe(200);
-    expect(d.items).toHaveLength(25);
-    expect(d.items.reduce((s, i) => s + i.amount, 0)).toBe(3340); // before the €2.00 of coupons
-    const by = Object.fromEntries(d.items.map((i) => [i.description, i]));
-    expect(by['6 Eggs Omega 3']).toMatchObject({ amount: 149, quantity: null });
-    expect(by['Penne']).toMatchObject({ amount: 99 });
-    expect(by['Ameri can Style Smoke']).toMatchObject({ amount: 159 });
-    expect(by['Light Mi lk 1%']).toMatchObject({ amount: 210, quantity: 2, unitPrice: 105 });
-    expect(by['Chi ckpeas in Water']).toMatchObject({ amount: 70, quantity: 2, unitPrice: 35 });
-    expect(d.items.some((i) => /coupon/i.test(i.description))).toBe(false);
     expect(d.vat).toBe(76);
     expect(d.vatStatus).toBe('printed');
     expect(d.vatLines.map((l) => [l.code, l.rateBp, l.net, l.vat, l.gross])).toEqual([

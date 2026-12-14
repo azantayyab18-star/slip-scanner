@@ -151,24 +151,6 @@ export default function ReceiptDetails() {
         <Line label="Total" value={fmt(r.total)} strong />
       </Card>
 
-      {r.items.length ? (
-        <>
-          <SectionTitle title={`Items (${r.items.length})`} />
-          <Card padded={false}>
-            {r.items.map((it, i) => (
-              <View key={i}>
-                {i > 0 ? <Divider /> : null}
-                <Line
-                  label={it.description}
-                  detail={[it.quantity !== null && it.unitPrice !== null ? `${it.quantity} × ${fmt(it.unitPrice)}` : null, it.vatCode ? `VAT code ${it.vatCode}` : null].filter(Boolean).join(' · ')}
-                  value={fmt(it.amount)}
-                />
-              </View>
-            ))}
-          </Card>
-        </>
-      ) : null}
-
       {r.note ? (
         <>
           <SectionTitle title="Note" />

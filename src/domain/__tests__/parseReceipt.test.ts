@@ -20,13 +20,6 @@ describe('parseReceiptText', () => {
       { code: 'B', rateBp: 1350, net: 211, vat: 29, gross: 240, source: 'printed' },
       { code: 'C', rateBp: 0, net: 229, vat: 0, gross: 229, source: 'printed' },
     ]);
-    expect(d.items.map((i) => [i.description, i.amount, i.vatCode])).toEqual([
-      ['MILK 2L', 229, 'C'],
-      ['BREAD WHOLEMEAL', 240, 'B'],
-      ['WINE RED', 999, 'A'],
-      ['CRISPS', 185, 'A'],
-    ]);
-    expect(d.items[1]).toMatchObject({ quantity: 2, unitPrice: 120 });
     expect(d.confidence.total).toBe('high');
     expect(d.confidence.vat).toBe('high');
     const issues = validateReceipt({ ...d }, { region: 'IE', today: opts.today });
@@ -41,7 +34,6 @@ describe('parseReceiptText', () => {
     expect(d.vatStatus).toBe('printed');
     expect(d.currency).toBe('EUR');
     expect(d.currencyDetected).toBe(true);
-    expect(d.items).toHaveLength(2);
   });
 
   test('missing VAT is never reported as zero', () => {
@@ -51,7 +43,6 @@ describe('parseReceiptText', () => {
     expect(d.vatStatus).toBe('not_identified');
     expect(d.vatTreatment).toBe('unknown');
     expect(d.currencyDetected).toBe(false);
-    expect(d.items.map((i) => i.amount)).toEqual([450, 725]);
     expect(codes(validateReceipt(d, { region: 'IE', today: opts.today }))).toContain('vat_unknown');
   });
 
@@ -62,10 +53,6 @@ describe('parseReceiptText', () => {
     expect(d.vat).toBe(112);
     const c = codes(validateReceipt(d, { region: 'IE', today: opts.today }));
     expect(c).toContain('subtotal_mismatch');
-    // Items match the subtotal; only the subtotal/total gap is flagged.
-    expect(c).not.toContain('items_mismatch');
-    const noSub = validateReceipt({ ...d, subtotal: null }, { region: 'IE', today: opts.today });
-    expect(codes(noSub)).toContain('items_mismatch');
   });
 
   test('VAT calculated from printed rates and gross amounts', () => {
@@ -107,7 +94,6 @@ describe('parseReceiptText', () => {
     expect(d.merchant).toBe('Tesco');
     expect(d.date).toBe('2026-06-07');
     expect(d.total).toBe(1050);
-    expect(d.items).toEqual([{ description: 'Coffee beans', quantity: null, unitPrice: null, amount: 1050, vatCode: null }]);
   });
 
   test('falls back to card payment when no total line, with a note', () => {
@@ -123,6 +109,6 @@ describe('parseReceiptText', () => {
 
   test('empty text yields no fabricated values', () => {
     const d = parseReceiptText('', opts);
-    expect(d).toMatchObject({ merchant: null, date: null, total: null, vat: null, vatStatus: 'not_identified', items: [] });
+    expect(d).toMatchObject({ merchant: null, date: null, total: null, vat: null, vatStatus: 'not_identified' });
   });
 });

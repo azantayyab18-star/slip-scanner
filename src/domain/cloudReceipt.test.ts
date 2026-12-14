@@ -13,7 +13,6 @@ test('cloud receipt payload excludes local photos and raw OCR text', () => {
     total: 1187,
     vatStatus: 'printed',
     vatTreatment: 'standard',
-    items: [{ description: 'Milk', quantity: 1, unitPrice: 1000, amount: 1000, vatCode: 'A' }],
     vatLines: [{ code: 'A', rateBp: 2300, net: 1000, vat: 187, gross: 1187, source: 'printed' }],
     rawText: 'private OCR data',
     source: 'ocr',
@@ -27,9 +26,9 @@ test('cloud receipt payload excludes local photos and raw OCR text', () => {
 
   expect(payload).not.toHaveProperty('imageUri');
   expect(payload).not.toHaveProperty('rawText');
+  expect(payload).not.toHaveProperty('items');
   expect(payload).toMatchObject({
     merchant: 'Freshway Market',
     total: 1187,
-    items: [{ description: 'Milk' }],
   });
 });

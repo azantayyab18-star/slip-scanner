@@ -1,7 +1,7 @@
 import { parseAmount, parseRateBp, type Minor } from './money';
 import { findAmounts } from './parser/tokens';
 import { isValidIsoDate } from './parser/dates';
-import type { ReceiptDraft, ReceiptItem, VatLine } from './types';
+import type { ReceiptDraft, VatLine } from './types';
 
 /** Shape returned by the optional AI backend. Amounts are decimal strings as printed. */
 export interface AiReceipt {
@@ -12,7 +12,6 @@ export interface AiReceipt {
   discount?: string | null;
   vat?: string | null;
   total?: string | null;
-  items?: { description?: string; amount?: string; quantity?: number | null }[] | null;
   vatLines?: { rate?: string | null; net?: string | null; vat?: string | null; gross?: string | null }[] | null;
 }
 
@@ -33,7 +32,7 @@ export function mergeAiResult(base: ReceiptDraft, ai: AiReceipt): { draft: Recei
   const textUp = base.rawText.toUpperCase();
   const accepted: string[] = [];
   const rejected: string[] = [];
-  const d: ReceiptDraft = { ...base, items: [...base.items], vatLines: [...base.vatLines], notes: [...base.notes] };
+  const d: ReceiptDraft = { ...base, vatLines: [...base.vatLines], notes: [...base.notes] };
 
   const takeAmount = (field: 'total' | 'subtotal' | 'vat' | 'discount', value: string | null | undefined) => {
     if (d[field] !== null && !(field === 'total' && d.confidence.total === 'low')) return;
@@ -73,19 +72,6 @@ export function mergeAiResult(base: ReceiptDraft, ai: AiReceipt): { draft: Recei
     d.date = ai.date;
     d.confidence = { ...d.confidence, date: 'low' };
     accepted.push('date');
-  }
-
-  if (!d.items.length && ai.items?.length) {
-    const items: ReceiptItem[] = [];
-    for (const it of ai.items) {
-      const amount = verifiedAmount(it.amount, printed);
-      if (amount === null || !it.description?.trim()) continue;
-      items.push({ description: it.description.trim().slice(0, 80), amount, quantity: it.quantity ?? null, unitPrice: null, vatCode: null });
-    }
-    if (items.length) {
-      d.items = items;
-      accepted.push('items');
-    }
   }
 
   if (!d.vatLines.length && ai.vatLines?.length) {

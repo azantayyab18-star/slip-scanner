@@ -1,5 +1,6 @@
 import { KNOWN_VAT_RATES_BP, type SupportedRegion } from '../config/app';
 import { addDays, isValidIsoDate, todayIso } from './parser/dates';
+import { readPaymentTotals } from './parser/parseReceipt';
 import { formatMoney, formatRate, sum, vatFromNet, type Minor } from './money';
 import type { ValidationIssue, VatLine, VatStatus } from './types';
 
@@ -7,7 +8,6 @@ export interface ValidatableReceipt {
   merchant: string | null;
   date: string | null;
   currency: string;
-  items: { amount: Minor; description?: string }[];
   rawText?: string;
   subtotal: Minor | null;
   discount: Minor | null;
@@ -70,21 +70,22 @@ export function validateReceipt(
   }
 
   // Subtotal / VAT / total reconciliation
+  let depositPaid: Minor | null = null;
   if (r.total !== null && r.subtotal !== null) {
     // The subtotal may be printed before or after discounts are taken off.
     const offsets = r.discount ? [0, r.discount] : [0];
     // Bottle deposits are often printed outside the subtotal ("Sub-total (excl. deposits)").
-    const deposits = sum(r.items.filter((i) => /\bDEPOSIT\b/i.test(i.description ?? '')).map((i) => i.amount));
-    // The printed "Deposit Paid" line is more reliable than OCR'd item names.
+    // Only the printed line is trusted; items are no longer read or stored.
     const printed = /DEPOSIT\s+PA[I1L]D\D*?(\d+)[.,](\d{2})/i.exec(r.rawText ?? '');
-    const paid = printed ? Number(printed[1]) * 100 + Number(printed[2]) : deposits;
-    const depositMatches = paid > 0 && Math.abs(r.subtotal + paid - r.total) <= 1;
+    depositPaid = printed ? Number(printed[1]) * 100 + Number(printed[2]) : null;
+    const depositMatches = depositPaid !== null && depositPaid > 0 && Math.abs(r.subtotal + depositPaid - r.total) <= 1;
     const netMatches = r.vat !== null && offsets.some((d) => Math.abs(r.subtotal! - d + r.vat! - r.total!) <= 1);
     const grossMatches = offsets.some((d) => Math.abs(r.subtotal! - d - r.total!) <= 1);
     if (!netMatches && !grossMatches && !depositMatches) {
       issues.push({
         code: 'subtotal_mismatch',
         severity: 'warning',
+        field: 'subtotal',
         message:
           r.vat !== null
             ? `Subtotal ${fmt(r.subtotal)} + VAT ${fmt(r.vat)} does not equal the total ${fmt(r.total)}, and the subtotal does not match the total.`
@@ -93,17 +94,20 @@ export function validateReceipt(
     }
   }
 
-  if (r.total !== null && r.items.length > 0) {
-    const itemsSum = sum(r.items.map((i) => i.amount));
-    const discount = r.discount ?? 0;
-    const matchesTotal = Math.abs(itemsSum - r.total) <= 1 || Math.abs(itemsSum - discount - r.total) <= 1;
-    const matchesSub = r.subtotal !== null && Math.abs(itemsSum - r.subtotal) <= 1;
-    if (!matchesTotal && !matchesSub) {
-      issues.push({
-        code: 'items_mismatch',
-        severity: 'warning',
-        message: `Items add up to ${fmt(itemsSum)}, but the total is ${fmt(r.total)}. Some items or discounts may have been missed.`,
-      });
+  // Tendered payments are printed after the total: payments - change should equal the total.
+  // Only check when payment lines were actually found.
+  if (r.total !== null && r.rawText) {
+    const payments = readPaymentTotals(r.rawText);
+    if (payments.paid > 0) {
+      const netPaid = payments.paid - (payments.change ?? 0);
+      if (Math.abs(netPaid - r.total) > 1) {
+        issues.push({
+          code: 'payment_mismatch',
+          severity: 'warning',
+          field: 'total',
+          message: `Payments and change add up to ${fmt(netPaid)}, but the total is ${fmt(r.total)}. Please check the total and payment lines.`,
+        });
+      }
     }
   }
 
@@ -137,10 +141,19 @@ export function validateReceipt(
   }
   if (r.total !== null && r.vatLines.length && r.vatLines.every((l) => l.gross !== null)) {
     const gross = sum(r.vatLines.map((l) => l.gross));
-    if (Math.abs(gross - r.total) > r.vatLines.length) {
+    const tol = r.vatLines.length;
+    // Discounts are usually applied after the VAT table, and deposits may sit outside it.
+    const candidates = [
+      r.total,
+      r.subtotal,
+      r.discount !== null ? r.total + r.discount : null,
+      depositPaid !== null ? r.total - depositPaid : null,
+    ].filter((v): v is Minor => v !== null);
+    if (!candidates.some((v) => Math.abs(gross - v) <= tol)) {
       issues.push({
         code: 'vat_gross_mismatch',
         severity: 'warning',
+        field: 'vat',
         message: `The VAT breakdown covers ${fmt(gross)} of sales, but the total is ${fmt(r.total)}.`,
       });
     }

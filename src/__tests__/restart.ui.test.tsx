@@ -5,7 +5,7 @@ test('after a restart, saved state is used: no onboarding, dashboard shows store
   // State written by a previous session to the same database.
   await markOnboarded();
   await insertTestReceipt(testDb(), {
-    merchant: 'Lidl', date: new Date().toISOString().slice(0, 10), currency: 'EUR', items: [], subtotal: null, discount: null,
+    merchant: 'Lidl', date: new Date().toISOString().slice(0, 10), currency: 'EUR', subtotal: null, discount: null,
     vat: 46, total: 246, vatStatus: 'printed', vatTreatment: 'standard', vatLines: [], rawText: '', source: 'ocr', imageUri: null, note: null,
   });
   await renderRouter('./src/app', { initialUrl: '/' });

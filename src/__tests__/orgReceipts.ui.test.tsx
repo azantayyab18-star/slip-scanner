@@ -70,7 +70,6 @@ const sharedReceipt = (
     total,
     vatStatus,
     vatTreatment: 'standard',
-    items: [],
     vatLines: [],
     source: 'manual',
     note: null,

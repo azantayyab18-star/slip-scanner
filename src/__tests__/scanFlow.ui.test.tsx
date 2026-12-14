@@ -22,7 +22,6 @@ test('OCR → review shows parsed values → save persists → history search', 
   const [saved] = await listReceipts(testDb());
   expect(saved).toMatchObject({ merchant: 'Freshway Market', total: 1653, vat: 250, vatStatus: 'printed', date: '2026-03-14' });
   const full = await getReceipt(testDb(), saved.id);
-  expect(full?.items).toHaveLength(4);
   expect(full?.vatLines).toHaveLength(3);
   expect(await screen.findByText('TOTAL PAID')).toBeOnTheScreen();
 

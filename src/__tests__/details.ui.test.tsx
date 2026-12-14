@@ -6,7 +6,7 @@ import { insertTestReceipt, markOnboarded, testDb } from '@/test/ui';
 test('receipt details shows saved values; delete removes the receipt and its image', async () => {
   await markOnboarded();
   const id = await insertTestReceipt(testDb(), {
-    merchant: 'Delete Me', date: '2026-05-01', currency: 'EUR', items: [], subtotal: null, discount: null, vat: 23, total: 123,
+    merchant: 'Delete Me', date: '2026-05-01', currency: 'EUR', subtotal: null, discount: null, vat: 23, total: 123,
     vatStatus: 'printed', vatTreatment: 'standard', vatLines: [], rawText: '', source: 'manual', imageUri: 'file:///img.jpg', note: null,
   });
   await renderRouter('./src/app', { initialUrl: `/receipt/${id}` });
