@@ -699,6 +699,7 @@ export function parseReceiptText(input: string | string[], options: ParseOptions
   // Internal line sum still corroborates a weak printed total, even though items are
   // no longer part of the draft or validation output.
   const itemsSum = sum(items.map((it) => it.amount));
+
   if (totals.total !== null && items.length && (near(itemsSum, totals.total, 1) || near(itemsSum - (discount.value ?? 0), totals.total, 1))) {
     totals.totalScore += 1;
   }

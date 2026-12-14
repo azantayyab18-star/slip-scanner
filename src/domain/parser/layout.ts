@@ -68,19 +68,22 @@ export function linesToRows(lines: OcrLine[]): string[] {
   }
   if (!placed.length) return unplaced;
 
-  // Only reasonably long lines give a reliable angle.
-  const slope = median(placed.filter((p) => p.slope !== null && p.right - p.left > p.height * 2).map((p) => p.slope!));
+  // Only reasonably long lines give a reliable angle. Receipts curl, so the angle
+  // is taken from the lines nearby instead of one value for the whole photo.
+  const angled = placed.filter((p) => p.slope !== null && p.right - p.left > p.height * 2);
+  const slopeAt = (y: number) =>
+    median([...angled].sort((a, b) => Math.abs(a.cy - y) - Math.abs(b.cy - y)).slice(0, 5).map((p) => p.slope!));
+  const overall = median(angled.map((p) => p.slope!));
   const originX = median(placed.map((p) => p.cx));
-  const items = placed
-    .map((p) => ({ ...p, y: p.cy - slope * (p.cx - originX) }))
-    .sort((a, b) => a.y - b.y);
 
-  const rows: { y: number; height: number; parts: typeof items }[] = [];
-  for (const it of items) {
+  // Left to right, so each fragment is compared with its closest neighbour in a row.
+  const rows: { y: number; height: number; parts: Placed[] }[] = [];
+  for (const it of [...placed].sort((a, b) => a.left - b.left || a.cy - b.cy)) {
     let best: (typeof rows)[number] | null = null;
     let bestDist = Infinity;
     for (const row of rows) {
-      const dist = Math.abs(row.y - it.y);
+      const last = row.parts[row.parts.length - 1];
+      const dist = Math.abs(it.cy - (last.cy + slopeAt((it.cy + last.cy) / 2) * (it.cx - last.cx)));
       if (dist > Math.min(row.height, it.height) * 0.6 || dist >= bestDist) continue;
       // Two lines that overlap horizontally belong to different rows of the same column.
       if (row.parts.some((p) => it.left < p.right - 2 && it.right > p.left + 2)) continue;
@@ -89,10 +92,9 @@ export function linesToRows(lines: OcrLine[]): string[] {
     }
     if (best) {
       best.parts.push(it);
-      best.y = best.parts.reduce((s, p) => s + p.y, 0) / best.parts.length;
       best.height = Math.max(best.height, it.height);
     } else {
-      rows.push({ y: it.y, height: it.height, parts: [it] });
+      rows.push({ y: it.cy - overall * (it.cx - originX), height: it.height, parts: [it] });
     }
   }
   const built = rows
