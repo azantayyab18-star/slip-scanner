@@ -53,6 +53,33 @@ describe('receipt repository', () => {
     expect(r.vatLines[0]).toEqual({ code: 'A', rateBp: 2300, net: 812, vat: 187, gross: 999, source: 'printed' });
   });
 
+  test('persists field provenance and date candidates additively', async () => {
+    const sources = {
+      merchant: 'printed', date: 'printed', currency: 'printed',
+      subtotal: 'calculated', discount: 'unidentified', vat: 'calculated', total: 'printed',
+    } as const;
+    const id = await insertReceipt(db, sample({
+      sources,
+      dateCandidates: ['2026-03-14', '2026-03-15'],
+      vatLines: [{ code: null, rateBp: 2300, net: 976, vat: 224, gross: 1200, source: 'calculated', rateSource: 'calculated' }],
+    }));
+
+    const r = await getReceipt(db, id);
+    expect(r?.sources).toEqual(sources);
+    expect(r?.dateCandidates).toEqual(['2026-03-14', '2026-03-15']);
+    expect(r?.vatLines[0].rateSource).toBe('calculated');
+
+    // Legacy rows (and old app versions) simply have no provenance.
+    await db.runAsync('UPDATE receipts SET field_sources = NULL, date_candidates = NULL WHERE id = ?', [id]);
+    const legacy = await getReceipt(db, id);
+    expect(legacy?.sources).toBeUndefined();
+    expect(legacy?.dateCandidates).toBeUndefined();
+
+    // Unreadable JSON must not break loading a receipt.
+    await db.runAsync('UPDATE receipts SET field_sources = ? WHERE id = ?', ['not json', id]);
+    expect((await getReceipt(db, id))?.sources).toBeUndefined();
+  });
+
   test('null VAT stays null (unknown is not zero)', async () => {
     const id = await insertReceipt(db, sample({ vat: null, vatStatus: 'not_identified', vatLines: [] }));
     const r = await getReceipt(db, id);

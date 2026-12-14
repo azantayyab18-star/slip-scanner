@@ -13,7 +13,8 @@ test('receipt without printed VAT: estimating from a chosen rate is saved as "es
 
   fireEvent.press(screen.getByText('23%'));
   // findBy* waits (and advances renderRouter's fake timers) for the state update.
-  expect(await screen.findByDisplayValue('2.20')).toBeOnTheScreen(); // 11.75 × 23/123 = 2.197
+  // The VAT line editor also holds 2.20, so target the main VAT field by label.
+  expect(await screen.findByLabelText('VAT')).toHaveProp('value', '2.20'); // 11.75 × 23/123 = 2.197
   expect(screen.getByText(/Based on a VAT rate you chose/)).toBeOnTheScreen();
   fireEvent.press(screen.getByText('Confirm & save'));
   await waitFor(async () => expect(await listReceipts(testDb())).toHaveLength(1));

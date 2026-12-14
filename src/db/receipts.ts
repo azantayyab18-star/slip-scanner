@@ -1,4 +1,4 @@
-import type { Receipt, VatLine, VatStatus, VatTreatment, ExtractionSource } from '../domain/types';
+import type { FieldSources, Receipt, VatLine, VatStatus, VatTreatment, ExtractionSource } from '../domain/types';
 import type { Db, SqlParam } from './schema';
 
 interface ReceiptRow {
@@ -21,6 +21,8 @@ interface ReceiptRow {
   organization_id: string | null;
   owner_user_id: string | null;
   cloud_sync_status: 'local_only' | 'pending' | 'synced';
+  field_sources: string | null;
+  date_candidates: string | null;
 }
 
 interface VatRow {
@@ -31,6 +33,7 @@ interface VatRow {
   vat_minor: number | null;
   gross_minor: number | null;
   source: VatLine['source'];
+  rate_source: VatLine['rateSource'] | null;
 }
 
 export type ReceiptInput = Omit<Receipt, 'id' | 'createdAt' | 'updatedAt'>;
@@ -49,8 +52,28 @@ export function newId(): string {
   return `r_${Date.now().toString(36)}_${rand}`;
 }
 
+/** JSON columns are written by this app only; ignore anything unreadable. */
+function parseJson<T>(raw: string | null): T | undefined {
+  if (!raw) return undefined;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return undefined;
+  }
+}
+
+function serializeSources(sources: FieldSources | undefined): SqlParam {
+  return sources ? JSON.stringify(sources) : null;
+}
+
+function serializeCandidates(dates: string[] | undefined): SqlParam {
+  return dates && dates.length ? JSON.stringify(dates) : null;
+}
+
 function rowToSummary(r: ReceiptRow): ReceiptSummary {
   return {
+    sources: parseJson<FieldSources>(r.field_sources),
+    dateCandidates: parseJson<string[]>(r.date_candidates),
     id: r.id,
     merchant: r.merchant,
     date: r.purchase_date,
@@ -79,9 +102,9 @@ async function writeChildren(db: Db, id: string, vatLines: VatLine[]) {
   await db.runAsync('DELETE FROM vat_lines WHERE receipt_id = ?', [id]);
   for (const [i, l] of vatLines.entries()) {
     await db.runAsync(
-      `INSERT INTO vat_lines (receipt_id, position, code, rate_bp, net_minor, vat_minor, gross_minor, source)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [id, i, l.code, l.rateBp, l.net, l.vat, l.gross, l.source],
+      `INSERT INTO vat_lines (receipt_id, position, code, rate_bp, net_minor, vat_minor, gross_minor, source, rate_source)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [id, i, l.code, l.rateBp, l.net, l.vat, l.gross, l.source, l.rateSource ?? null],
     );
   }
 }
@@ -101,6 +124,8 @@ function receiptParams(r: ReceiptInput): SqlParam[] {
     r.rawText,
     r.source,
     r.note,
+    serializeSources(r.sources),
+    serializeCandidates(r.dateCandidates),
   ];
 }
 
@@ -114,8 +139,9 @@ export async function insertReceipt(
   await db.withTransactionAsync(async () => {
     await db.runAsync(
       `INSERT INTO receipts (merchant, purchase_date, currency, subtotal_minor, discount_minor, vat_minor, total_minor, vat_status,
-         vat_treatment, image_uri, raw_text, source, note, id, created_at, updated_at, organization_id, owner_user_id, cloud_sync_status)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         vat_treatment, image_uri, raw_text, source, note, field_sources, date_candidates,
+         id, created_at, updated_at, organization_id, owner_user_id, cloud_sync_status)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         ...receiptParams(input),
         id,
@@ -143,6 +169,7 @@ export async function updateReceipt(
       ? await db.runAsync(
           `UPDATE receipts SET merchant = ?, purchase_date = ?, currency = ?, subtotal_minor = ?, discount_minor = ?, vat_minor = ?,
              total_minor = ?, vat_status = ?, vat_treatment = ?, image_uri = ?, raw_text = ?, source = ?, note = ?,
+             field_sources = ?, date_candidates = ?,
              updated_at = ?, organization_id = ?, owner_user_id = ?, cloud_sync_status = ?
             WHERE id = ?`,
           [
@@ -157,6 +184,7 @@ export async function updateReceipt(
       : await db.runAsync(
           `UPDATE receipts SET merchant = ?, purchase_date = ?, currency = ?, subtotal_minor = ?, discount_minor = ?, vat_minor = ?,
              total_minor = ?, vat_status = ?, vat_treatment = ?, image_uri = ?, raw_text = ?, source = ?, note = ?,
+             field_sources = ?, date_candidates = ?,
              updated_at = ?, cloud_sync_status = CASE WHEN owner_user_id IS NULL THEN cloud_sync_status ELSE 'pending' END
             WHERE id = ?`,
           [...receiptParams(input), now, id],
@@ -182,6 +210,7 @@ export async function getReceipt(db: Db, id: string): Promise<Receipt | null> {
       vat: v.vat_minor,
       gross: v.gross_minor,
       source: v.source,
+      ...(v.rate_source ? { rateSource: v.rate_source } : {}),
     })),
   };
 }

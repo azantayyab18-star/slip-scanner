@@ -12,9 +12,10 @@ import { Icon } from '@/components/ui/Icon';
 import { Header, Screen, SectionTitle } from '@/components/ui/Screen';
 import { CURRENCIES, CURRENT_VAT_RATES_BP } from '@/config/app';
 import { getReceipt, insertReceipt, newId, updateReceipt, type ReceiptInput } from '@/db/receipts';
+import { deriveDraftValues, sourceLabel } from '@/domain/derive';
 import { formatRate, parseUserAmount, toInputString, vatFromGross } from '@/domain/money';
 import { isValidIsoDate, todayIso } from '@/domain/parser/dates';
-import type { FieldConfidence, ReceiptDraft, VatLine, VatStatus, VatTreatment } from '@/domain/types';
+import type { FieldConfidence, FieldSources, ReceiptDraft, ValueSource, VatLine, VatStatus, VatTreatment } from '@/domain/types';
 import { hasBlockingIssues, validateReceipt } from '@/domain/validate';
 import { persistReceiptImage } from '@/services/images';
 import { useApp, useMoney } from '@/state/AppState';
@@ -34,9 +35,25 @@ interface Form {
   vatTreatment: VatTreatment;
   vatLines: VatLine[];
   note: string;
+  sources: FieldSources;
+  dateCandidates?: string[];
 }
 
-function toForm(d: Pick<ReceiptDraft, 'merchant' | 'date' | 'currency' | 'subtotal' | 'discount' | 'vat' | 'total' | 'vatStatus' | 'vatTreatment' | 'vatLines'>, note: string | null): Form {
+/** Provenance for receipts saved before field sources existed: non-null means printed. */
+function initialSources(d: Pick<ReceiptDraft, 'merchant' | 'date' | 'currency' | 'currencyDetected' | 'subtotal' | 'discount' | 'vat' | 'total' | 'vatStatus'>): FieldSources {
+  const value = (v: number | string | null): ValueSource => (v === null || v === '' ? 'unidentified' : 'printed');
+  return {
+    merchant: value(d.merchant),
+    date: value(d.date),
+    currency: d.currencyDetected ? 'printed' : 'unidentified',
+    subtotal: value(d.subtotal),
+    discount: value(d.discount),
+    vat: d.vatStatus === 'not_identified' ? 'unidentified' : d.vatStatus,
+    total: value(d.total),
+  };
+}
+
+function toForm(d: Pick<ReceiptDraft, 'merchant' | 'date' | 'currency' | 'subtotal' | 'discount' | 'vat' | 'total' | 'vatStatus' | 'vatTreatment' | 'vatLines' | 'dateCandidates'>, note: string | null, sources: FieldSources): Form {
   return {
     merchant: d.merchant ?? '',
     date: d.date ?? '',
@@ -49,8 +66,20 @@ function toForm(d: Pick<ReceiptDraft, 'merchant' | 'date' | 'currency' | 'subtot
     vatTreatment: d.vatTreatment,
     vatLines: d.vatLines,
     note: note ?? '',
+    sources,
+    dateCandidates: d.dateCandidates,
   };
 }
+
+const SOURCE_KEY: Partial<Record<keyof Form, keyof FieldSources>> = {
+  merchant: 'merchant',
+  date: 'date',
+  currency: 'currency',
+  subtotal: 'subtotal',
+  discount: 'discount',
+  vat: 'vat',
+  total: 'total',
+};
 
 const CONFIDENCE_LABEL: Record<FieldConfidence, string | undefined> = {
   high: undefined,
@@ -58,6 +87,64 @@ const CONFIDENCE_LABEL: Record<FieldConfidence, string | undefined> = {
   low: 'Low confidence. Please check',
   none: undefined,
 };
+
+/**
+ * One editable VAT line. Values are local while typing and committed on blur, so
+ * partial input does not repeatedly re-run the derivation rules.
+ */
+function VatLineEditor({
+  line,
+  index,
+  onChange,
+  onRemove,
+}: {
+  line: VatLine;
+  index: number;
+  onChange: (line: VatLine) => void;
+  onRemove: () => void;
+}) {
+  const [rate, setRate] = useState(line.rateBp === null ? '' : String(line.rateBp / 100));
+  const [net, setNet] = useState(toInputString(line.net));
+  const [vat, setVat] = useState(toInputString(line.vat));
+  const [gross, setGross] = useState(toInputString(line.gross));
+
+  const commit = () => {
+    const rateValue = rate.trim() === '' ? null : Math.round(Number(rate.replace(',', '.')) * 100);
+    onChange({
+      ...line,
+      rateBp: rateValue !== null && Number.isFinite(rateValue) && rateValue >= 0 && rateValue <= 3000 ? rateValue : null,
+      net: net.trim() === '' ? null : parseUserAmount(net),
+      vat: vat.trim() === '' ? null : parseUserAmount(vat),
+      gross: gross.trim() === '' ? null : parseUserAmount(gross),
+    });
+  };
+
+  return (
+    <View style={styles.vatEdit}>
+      <View style={{ flexDirection: 'row', gap: spacing.sm, alignItems: 'flex-start' }}>
+        <View style={{ flex: 1 }}>
+          <Field
+            label={`Line ${index + 1} rate %`}
+            value={rate}
+            onChangeText={setRate}
+            onBlur={commit}
+            placeholder="?"
+            keyboardType="decimal-pad"
+            hint={sourceLabel(line.rateSource)}
+          />
+        </View>
+        <View style={{ paddingTop: 22 }}>
+          <IconButton icon="close" label={`Remove VAT line ${index + 1}`} size={36} onPress={onRemove} />
+        </View>
+      </View>
+      <View style={{ flexDirection: 'row', gap: spacing.sm }}>
+        <Field label="Line net" value={net} onChangeText={setNet} onBlur={commit} placeholder="–" keyboardType="decimal-pad" />
+        <Field label="Line VAT" value={vat} onChangeText={setVat} onBlur={commit} placeholder="–" keyboardType="decimal-pad" hint={sourceLabel(line.source)} />
+        <Field label="Line gross" value={gross} onChangeText={setGross} onBlur={commit} placeholder="–" keyboardType="decimal-pad" />
+      </View>
+    </View>
+  );
+}
 
 export default function Review() {
   const { draftId, receiptId } = useLocalSearchParams<{ draftId?: string; receiptId?: string }>();
@@ -67,7 +154,9 @@ export default function Review() {
   const pending = useMemo(() => getDraft(draftId), [draftId]);
   const isEdit = !!receiptId;
 
-  const [form, setForm] = useState<Form | null>(pending ? toForm(pending.draft, null) : null);
+  const [form, setForm] = useState<Form | null>(
+    pending ? toForm(pending.draft, null, pending.draft.sources ?? initialSources(pending.draft)) : null,
+  );
   const [imageUri, setImageUri] = useState<string | null>(pending?.imageUri ?? null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -86,7 +175,7 @@ export default function Review() {
         if (!session || r.ownerUserId !== session.user.id) return setLoadError('This receipt belongs to a different account.');
         setOriginal({ rawText: r.rawText, source: r.source });
         setImageUri(r.imageUri);
-        setForm(toForm(r, r.note));
+        setForm(toForm(r, r.note, r.sources ?? initialSources({ ...r, currencyDetected: true })));
       })
       .catch((e: Error) => setLoadError(e.message));
   }, [db, isEdit, receiptId, session]);
@@ -98,6 +187,7 @@ export default function Review() {
       date: form.date.trim() || null,
       currency: form.currency,
       rawText: original.rawText,
+      dateCandidates: form.dateCandidates,
       subtotal: parseUserAmount(form.subtotal),
       discount: parseUserAmount(form.discount),
       vat: parseUserAmount(form.vat),
@@ -135,7 +225,51 @@ export default function Review() {
     return <LoadingState />;
   }
 
-  const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm((f) => (f ? { ...f, [key]: value } : f));
+  /** Run the derivation rules over the form; printed and typed values are never overwritten. */
+  const deriveForm = (f: Form): Form => {
+    if (!f.date.trim() && !f.merchant.trim() && !f.total.trim() && f.vatLines.length === 0) return f;
+    const base: ReceiptDraft = {
+      merchant: f.merchant.trim() || null,
+      date: f.date.trim() || null,
+      currency: f.currency,
+      currencyDetected: f.sources.currency === 'printed' || f.sources.currency === 'verified',
+      sources: f.sources,
+      subtotal: parseUserAmount(f.subtotal),
+      discount: parseUserAmount(f.discount),
+      vat: parseUserAmount(f.vat),
+      total: parseUserAmount(f.total),
+      vatStatus: f.vatStatus,
+      vatTreatment: f.vatTreatment,
+      vatLines: f.vatLines,
+      confidence: { merchant: 'none', date: 'none', total: 'none', vat: 'none' },
+      notes: [],
+      rawText: original.rawText,
+      source: 'manual',
+    };
+    const d = deriveDraftValues(base, { region: settings.region });
+    const keep = (next: number | null, current: string) => (next === null ? current : toInputString(next));
+    return {
+      ...f,
+      subtotal: keep(d.subtotal, f.subtotal),
+      vat: keep(d.vat, f.vat),
+      total: keep(d.total, f.total),
+      vatStatus: d.vatStatus,
+      vatLines: d.vatLines,
+      sources: d.sources,
+    };
+  };
+
+  const recalc = () => setForm((f) => (f ? deriveForm(f) : f));
+
+  const set = <K extends keyof Form>(key: K, value: Form[K]) =>
+    setForm((f) => {
+      if (!f) return f;
+      const sourceKey = SOURCE_KEY[key];
+      const next = sourceKey ? { ...f, sources: { ...f.sources, [sourceKey]: 'verified' as ValueSource } } : f;
+      // Editing the date is the user's decision; the printed-date conflict is resolved.
+      if (key === 'date') return { ...next, date: value as Form['date'], dateCandidates: undefined };
+      return { ...next, [key]: value };
+    });
 
   const onVatChange = (text: string) => {
     setForm((f) => {
@@ -144,15 +278,47 @@ export default function Review() {
       // A VAT figure typed by the user is read off the receipt; clearing it means unknown.
       if (text.trim() === '') status = 'not_identified';
       else if (status === 'not_identified') status = 'printed';
-      return { ...f, vat: text, vatStatus: status, vatTreatment: status === 'not_identified' ? 'unknown' : f.vatTreatment };
+      return {
+        ...f,
+        vat: text,
+        vatStatus: status,
+        vatTreatment: status === 'not_identified' ? 'unknown' : f.vatTreatment,
+        sources: { ...f.sources, vat: text.trim() === '' ? 'unidentified' : 'verified' },
+      };
+    });
+  };
+
+  /**
+   * Replace the VAT breakdown and re-derive dependants. A total VAT that was itself
+   * calculated must be cleared so it is re-summed from the new lines; a printed
+   * total VAT is never touched.
+   */
+  const withVatLines = (f: Form, vatLines: VatLine[]): Form => {
+    const calculatedVat = f.vatStatus === 'calculated' || f.sources.vat === 'calculated';
+    return deriveForm({
+      ...f,
+      vatLines,
+      ...(calculatedVat
+        ? { vat: '', vatStatus: 'not_identified' as VatStatus, sources: { ...f.sources, vat: 'unidentified' as ValueSource } }
+        : {}),
+    });
+  };
+
+  const updateVatLine = (index: number, line: VatLine) => {
+    setForm((f) => {
+      if (!f) return f;
+      const vatLines = f.vatLines.map((l, i) => (i === index ? { ...line, source: 'verified' as const, rateSource: 'verified' as const } : l));
+      return withVatLines(f, vatLines);
     });
   };
 
   const setStatus = (s: VatStatus) => {
     setForm((f) => {
       if (!f) return f;
-      if (s === 'not_identified') return { ...f, vatStatus: s, vat: '', vatTreatment: 'unknown', vatLines: [] };
-      return { ...f, vatStatus: s };
+      if (s === 'not_identified') {
+        return { ...f, vatStatus: s, vat: '', vatTreatment: 'unknown', vatLines: [], sources: { ...f.sources, vat: 'unidentified' } };
+      }
+      return { ...f, vatStatus: s, sources: { ...f.sources, vat: s === 'estimated' ? 'estimated' : 'verified' } };
     });
   };
 
@@ -170,7 +336,8 @@ export default function Review() {
             vat: toInputString(v),
             vatStatus: 'estimated',
             vatTreatment: rateBp === 0 ? 'zero_rated' : 'standard',
-            vatLines: [{ code: null, rateBp, net: total - v, vat: v, gross: total, source: 'estimated' }],
+            vatLines: [{ code: null, rateBp, net: total - v, vat: v, gross: total, source: 'estimated', rateSource: 'estimated' }],
+            sources: { ...f.sources, vat: 'estimated' },
           }
         : f,
     );
@@ -192,6 +359,8 @@ export default function Review() {
         source: isEdit ? original.source : pending?.draft.source ?? 'manual',
         imageUri,
         note: form.note.trim() || null,
+        sources: form.sources,
+        dateCandidates: form.dateCandidates,
       };
       const ownership = {
         ownerUserId: session?.user.id ?? null,
@@ -281,7 +450,7 @@ export default function Review() {
         </Notice>
       ) : null}
       {warnings.length ? (
-        <Notice tone="warning" title="Totals do not fully reconcile">
+        <Notice tone="warning" title="Please review these values">
           {warnings.map((e) => e.message).join('\n')}
         </Notice>
       ) : null}
@@ -295,7 +464,7 @@ export default function Review() {
             value={form.merchant}
             onChangeText={(t) => set('merchant', t)}
             placeholder="Shop name"
-            hint={conf ? CONFIDENCE_LABEL[conf.merchant] : undefined}
+            hint={sourceLabel(form.sources.merchant) ?? (conf ? CONFIDENCE_LABEL[conf.merchant] : undefined)}
             autoCapitalize="words"
             returnKeyType="next"
           />
@@ -306,7 +475,7 @@ export default function Review() {
               onChangeText={(t) => set('date', t)}
               placeholder="YYYY-MM-DD"
               error={fieldErrors.date}
-              hint={conf ? CONFIDENCE_LABEL[conf.date] : undefined}
+              hint={sourceLabel(form.sources.date) ?? (conf ? CONFIDENCE_LABEL[conf.date] : undefined)}
               keyboardType="numbers-and-punctuation"
               maxLength={10}
             />
@@ -340,15 +509,16 @@ export default function Review() {
             placeholder="0.00"
             keyboardType="decimal-pad"
             error={fieldErrors.total}
-            hint={conf ? CONFIDENCE_LABEL[conf.total] : undefined}
+            hint={sourceLabel(form.sources.total) ?? (conf ? CONFIDENCE_LABEL[conf.total] : undefined)}
+            onBlur={recalc}
             style={{ fontFamily: 'Inter_600SemiBold', fontSize: 17 }}
           />
           <View style={{ flexDirection: 'row', gap: spacing.md }}>
-            <Field label="Subtotal" value={form.subtotal} onChangeText={(t) => set('subtotal', t)} prefix={symbol} placeholder="Optional" keyboardType="decimal-pad" error={fieldErrors.subtotal} />
-            <Field label="Discount" value={form.discount} onChangeText={(t) => set('discount', t)} prefix={symbol} placeholder="None" keyboardType="decimal-pad" error={fieldErrors.discount} />
+            <Field label="Subtotal" value={form.subtotal} onChangeText={(t) => set('subtotal', t)} onBlur={recalc} prefix={symbol} placeholder="Optional" keyboardType="decimal-pad" error={fieldErrors.subtotal} hint={sourceLabel(form.sources.subtotal)} />
+            <Field label="Discount" value={form.discount} onChangeText={(t) => set('discount', t)} onBlur={recalc} prefix={symbol} placeholder="None" keyboardType="decimal-pad" error={fieldErrors.discount} hint={form.discount.trim() ? sourceLabel(form.sources.discount) : undefined} />
           </View>
           <View style={{ flexDirection: 'row' }}>
-            <Field label="VAT" value={form.vat} onChangeText={onVatChange} prefix={symbol} placeholder="Unknown" keyboardType="decimal-pad" error={fieldErrors.vat} hint={conf ? CONFIDENCE_LABEL[conf.vat] : undefined} />
+            <Field label="VAT" value={form.vat} onChangeText={onVatChange} onBlur={recalc} prefix={symbol} placeholder="Unknown" keyboardType="decimal-pad" error={fieldErrors.vat} hint={sourceLabel(form.sources.vat) ?? (conf ? CONFIDENCE_LABEL[conf.vat] : undefined)} />
           </View>
         </View>
       </Card>
@@ -383,33 +553,17 @@ export default function Review() {
           </AppText>
 
           {form.vatLines.length ? (
-            <View style={styles.vatTable}>
-              <View style={styles.vatRow}>
-                {['Rate', 'Net', 'VAT', 'Gross'].map((h) => (
-                  <AppText key={h} variant="caption" tone="muted" style={styles.vatCell}>
-                    {h}
-                  </AppText>
-                ))}
-                <View style={{ width: 36 }} />
-              </View>
+            <View style={{ gap: spacing.md }}>
               {form.vatLines.map((l, i) => (
-                <View key={i} style={styles.vatRow}>
-                  <AppText variant="label" style={styles.vatCell}>
-                    {l.code ? `${l.code} ` : ''}
-                    {l.rateBp !== null ? formatRate(l.rateBp) : '?'}
-                  </AppText>
-                  {[l.net, l.vat, l.gross].map((v, j) => (
-                    <AppText key={j} variant="label" style={[styles.vatCell, { fontVariant: ['tabular-nums'] }]}>
-                      {v !== null ? toInputString(v) : '–'}
-                    </AppText>
-                  ))}
-                  <IconButton
-                    icon="close"
-                    label="Remove VAT line"
-                    size={36}
-                    onPress={() => set('vatLines', form.vatLines.filter((_, k) => k !== i))}
-                  />
-                </View>
+                <VatLineEditor
+                  key={`${i}-${l.rateBp}-${l.net}-${l.vat}-${l.gross}`}
+                  line={l}
+                  index={i}
+                  onChange={(next) => updateVatLine(i, next)}
+                  onRemove={() => {
+                    setForm((f) => (f ? withVatLines(f, f.vatLines.filter((_, k) => k !== i)) : f));
+                  }}
+                />
               ))}
             </View>
           ) : null}
@@ -486,6 +640,7 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     backgroundColor: colors.surfaceSunken,
   },
+  vatEdit: { gap: spacing.sm, padding: spacing.md, borderRadius: radius.md, backgroundColor: colors.surfaceSunken },
   vatTable: {
     borderRadius: radius.md,
     backgroundColor: colors.surfaceSunken,

@@ -1,3 +1,5 @@
+import { KNOWN_VAT_RATES_BP, type SupportedRegion } from '../config/app';
+import { completeVatLine, dedupeVatLines, deriveDraftValues } from './derive';
 import { parseAmount, parseRateBp, type Minor } from './money';
 import { findAmounts } from './parser/tokens';
 import { isValidIsoDate } from './parser/dates';
@@ -26,13 +28,45 @@ function verifiedAmount(value: string | null | undefined, printed: Set<Minor>): 
   return printed.has(Math.abs(v)) ? v : null;
 }
 
-export function mergeAiResult(base: ReceiptDraft, ai: AiReceipt): { draft: ReceiptDraft; accepted: string[]; rejected: string[] } {
+/** A rate proposed by the AI is trusted only when the percentage is printed. */
+function verifiedRate(rateBp: number, rawText: string): boolean {
+  const up = rawText.replace(/\s+/g, '').toUpperCase();
+  const value = rateBp / 100;
+  const forms = [String(value), value.toFixed(1), value.toFixed(2)];
+  return forms.some((v) => up.includes(`${v}%`) || up.includes(`${v.replace('.', ',')}%`));
+}
+
+/**
+ * A date proposed by the AI must be visible in the OCR text in a common layout.
+ * Amounts are checked by value; a date has many formats, so check the components.
+ */
+function verifiedDate(iso: string, rawText: string): boolean {
+  const [year, month, day] = iso.split('-');
+  if (!year || !month || !day) return false;
+  const up = rawText.toUpperCase();
+  const shortYear = year.slice(-2);
+  const forms = [year, shortYear].flatMap((y) => [
+    `${day}/${month}/${y}`,
+    `${day}-${month}-${y}`,
+    `${day}.${month}.${y}`,
+    `${day} ${month} ${y}`,
+    `${month}/${day}/${y}`,
+  ]);
+  if (rawText.includes(iso)) return true;
+  return forms.some((form) => up.includes(form));
+}
+
+export function mergeAiResult(
+  base: ReceiptDraft,
+  ai: AiReceipt,
+  opts: { region?: SupportedRegion } = {},
+): { draft: ReceiptDraft; accepted: string[]; rejected: string[] } {
   const printed = new Set<Minor>();
   for (const row of base.rawText.split('\n')) for (const a of findAmounts(row)) printed.add(Math.abs(a.value));
   const textUp = base.rawText.toUpperCase();
   const accepted: string[] = [];
   const rejected: string[] = [];
-  const d: ReceiptDraft = { ...base, vatLines: [...base.vatLines], notes: [...base.notes] };
+  const d: ReceiptDraft = { ...base, vatLines: dedupeVatLines([...base.vatLines]), notes: [...base.notes] };
 
   const takeAmount = (field: 'total' | 'subtotal' | 'vat' | 'discount', value: string | null | undefined) => {
     if (d[field] !== null && !(field === 'total' && d.confidence.total === 'low')) return;
@@ -43,6 +77,8 @@ export function mergeAiResult(base: ReceiptDraft, ai: AiReceipt): { draft: Recei
       return;
     }
     d[field] = v;
+    // The amount was found in the OCR text, so it is printed evidence, not a guess.
+    d.sources = { ...d.sources, [field]: 'printed' };
     accepted.push(field);
   };
 
@@ -65,25 +101,49 @@ export function mergeAiResult(base: ReceiptDraft, ai: AiReceipt): { draft: Recei
     if (textUp.includes(name.toUpperCase().slice(0, Math.min(name.length, 12)))) {
       d.merchant = name.slice(0, 60);
       d.confidence = { ...d.confidence, merchant: 'medium' };
+      d.sources = { ...d.sources, merchant: 'printed' };
       accepted.push('merchant');
     } else rejected.push('merchant');
   }
   if (!d.date && ai.date && isValidIsoDate(ai.date)) {
-    d.date = ai.date;
-    d.confidence = { ...d.confidence, date: 'low' };
-    accepted.push('date');
+    if (!verifiedDate(ai.date, base.rawText)) {
+      rejected.push('date');
+    } else {
+      d.date = ai.date;
+      d.confidence = { ...d.confidence, date: 'medium' };
+      d.sources = { ...d.sources, date: 'printed' };
+      accepted.push('date');
+    }
   }
 
   if (!d.vatLines.length && ai.vatLines?.length) {
+    const known = KNOWN_VAT_RATES_BP[opts.region ?? 'IE'] ?? [];
     const lines: VatLine[] = [];
     for (const l of ai.vatLines) {
-      const rateBp = l.rate ? parseRateBp(l.rate.includes('%') ? l.rate : `${l.rate}%`) : null;
+      const aiRate = l.rate ? parseRateBp(l.rate.includes('%') ? l.rate : `${l.rate}%`) : null;
+      // Keep the AI rate only when the receipt prints it; otherwise the line may
+      // still be accepted but its rate is inferred from the amounts.
+      const printedRate = aiRate !== null && verifiedRate(aiRate, base.rawText) ? aiRate : null;
+      if (aiRate !== null && printedRate === null) rejected.push('vatRate');
+      const net = verifiedAmount(l.net, printed);
       const vat = verifiedAmount(l.vat, printed);
-      if (vat === null) continue;
-      lines.push({ code: null, rateBp, net: verifiedAmount(l.net, printed), vat, gross: verifiedAmount(l.gross, printed), source: 'printed' });
+      const gross = verifiedAmount(l.gross, printed);
+      const verifiedCount = [net, vat, gross].filter((v) => v !== null).length;
+      // Accept a line only when the receipt text supports enough of it to be meaningful.
+      if (verifiedCount < 2 && !(verifiedCount >= 1 && printedRate !== null)) {
+        if (verifiedCount || printedRate !== null) rejected.push('vatLines');
+        continue;
+      }
+      const completed = completeVatLine({ code: null, rateBp: printedRate, net, vat, gross, source: 'printed' }, known).line;
+      if (completed.vat === null) {
+        rejected.push('vatLines');
+        continue;
+      }
+      lines.push(completed);
     }
-    if (lines.length) {
-      d.vatLines = lines;
+    const unique = dedupeVatLines(lines);
+    if (unique.length) {
+      d.vatLines = unique;
       accepted.push('vatLines');
     }
   }
@@ -93,7 +153,11 @@ export function mergeAiResult(base: ReceiptDraft, ai: AiReceipt): { draft: Recei
     d.notes.push(`AI assistance filled: ${accepted.join(', ')}. Each amount was checked against the receipt text.`);
   }
   if (rejected.length) {
-    d.notes.push(`AI suggestions not found on the receipt were discarded: ${rejected.join(', ')}.`);
+    d.notes.push(`AI suggestions not found on the receipt were discarded: ${[...new Set(rejected)].join(', ')}.`);
+  }
+  // Complete any values that the accepted AI lines now make calculable.
+  if (accepted.includes('vatLines') || accepted.includes('vat')) {
+    return { draft: deriveDraftValues(d, { region: opts.region ?? 'IE' }), accepted, rejected };
   }
   return { draft: d, accepted, rejected };
 }
