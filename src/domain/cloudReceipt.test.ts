@@ -32,3 +32,40 @@ test('cloud receipt payload excludes local photos and raw OCR text', () => {
     total: 1187,
   });
 });
+
+test('cloud payload carries provenance only when it exists, keeping old payloads compatible', () => {
+  const base: Receipt = {
+    id: 'receipt-2',
+    merchant: 'Shop',
+    date: '2026-03-14',
+    currency: 'EUR',
+    subtotal: null,
+    discount: null,
+    vat: null,
+    total: 1000,
+    vatStatus: 'not_identified',
+    vatTreatment: 'unknown',
+    vatLines: [],
+    rawText: '',
+    source: 'manual',
+    imageUri: null,
+    note: null,
+    createdAt: '2026-03-14T10:00:00.000Z',
+    updatedAt: '2026-03-14T10:00:00.000Z',
+  };
+
+  expect(toCloudReceiptPayload(base)).not.toHaveProperty('sources');
+  expect(toCloudReceiptPayload(base)).not.toHaveProperty('dateCandidates');
+
+  const withProvenance: Receipt = {
+    ...base,
+    sources: {
+      merchant: 'printed', date: 'printed', currency: 'unidentified',
+      subtotal: 'unidentified', discount: 'unidentified', vat: 'unidentified', total: 'printed',
+    },
+    dateCandidates: ['2026-03-14', '2026-03-15'],
+  };
+  const payload = toCloudReceiptPayload(withProvenance);
+  expect(payload.sources?.total).toBe('printed');
+  expect(payload.dateCandidates).toEqual(['2026-03-14', '2026-03-15']);
+});

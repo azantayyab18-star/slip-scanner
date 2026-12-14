@@ -14,6 +14,27 @@ export type VatTreatment = 'standard' | 'zero_rated' | 'exempt' | 'mixed' | 'unk
 
 export type ExtractionSource = 'ocr' | 'ocr_ai' | 'manual';
 
+/**
+ * Where a displayed value came from.
+ * - printed: read from the receipt text.
+ * - calculated: derived from reliable printed values (the reason is shown).
+ * - estimated: based on a rate the user chose, not evidenced by the receipt.
+ * - verified: entered or corrected by the user on the review screen.
+ * - conflict: found, but two printed values disagree (the receipt shows several dates).
+ * - unidentified: not found, not readable, or not derivable.
+ */
+export type ValueSource = 'printed' | 'calculated' | 'estimated' | 'verified' | 'conflict' | 'unidentified';
+
+export interface FieldSources {
+  merchant: ValueSource;
+  date: ValueSource;
+  currency: ValueSource;
+  subtotal: ValueSource;
+  discount: ValueSource;
+  vat: ValueSource;
+  total: ValueSource;
+}
+
 export interface VatLine {
   /** Letter/code printed on the receipt (e.g. "A"), if any. */
   code: string | null;
@@ -21,7 +42,9 @@ export interface VatLine {
   net: Minor | null;
   vat: Minor | null;
   gross: Minor | null;
-  source: 'printed' | 'calculated' | 'estimated';
+  source: 'printed' | 'calculated' | 'estimated' | 'verified';
+  /** How the rate was obtained, when it differs from the amounts. */
+  rateSource?: ValueSource;
 }
 
 export type FieldConfidence = 'high' | 'medium' | 'low' | 'none';
@@ -33,6 +56,10 @@ export interface ReceiptDraft {
   currency: string;
   /** Whether the currency was evidenced on the receipt or assumed from settings. */
   currencyDetected: boolean;
+  /** Per-field provenance shown on the review screen. */
+  sources: FieldSources;
+  /** Every date printed on the receipt, when more than one was found. */
+  dateCandidates?: string[];
   subtotal: Minor | null;
   /** Total discount/savings shown on the receipt (positive). Null when none is shown. */
   discount: Minor | null;
@@ -53,7 +80,10 @@ export interface ReceiptDraft {
   source: ExtractionSource;
 }
 
-export interface Receipt extends Omit<ReceiptDraft, 'confidence' | 'notes' | 'currencyDetected'> {
+export interface Receipt extends Omit<ReceiptDraft, 'confidence' | 'notes' | 'currencyDetected' | 'sources' | 'dateCandidates'> {
+  /** Persisted provenance. Absent on receipts saved by older app versions. */
+  sources?: FieldSources;
+  dateCandidates?: string[];
   id: string;
   imageUri: string | null;
   note: string | null;

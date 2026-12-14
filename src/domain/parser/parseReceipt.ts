@@ -1,6 +1,7 @@
 import { KNOWN_VAT_RATES_BP, type SupportedRegion } from '../../config/app';
+import { completeVatLine, deriveDraftValues } from '../derive';
 import { parseRateBp, sum, vatFromGross, vatFromNet, type Minor } from '../money';
-import type { FieldConfidence, ReceiptDraft, VatLine, VatStatus, VatTreatment } from '../types';
+import type { FieldConfidence, FieldSources, ReceiptDraft, VatLine, VatStatus, VatTreatment } from '../types';
 import { addDays, findDatesInRow, todayIso } from './dates';
 import { findAmounts, findRates, letterCount, normalizeRow, stripSpans, type AmountToken } from './tokens';
 
@@ -32,7 +33,7 @@ const RE = {
   payment: /\b(?:VISA|MASTERCARD|MASTER\s?CARD|DEBIT|CREDIT|CARD|CONTACTLESS|AMEX|MAESTRO|APPLE\s?PAY|GOOGLE\s?PAY|CASH|TENDER(?:ED)?|PAID)\b/,
   change: /\bCHANGE\b/,
   nonItem:
-    /\b(?:TOTAL|SUB\s*-?\s*TOTAL|VAT|TAX|CHANGE|CASH|CARD|VISA|MASTERCARD|DEBIT|CREDIT|BALANCE|TENDER(?:ED)?|PAID|AUTH|TERMINAL|MERCHANT|APPROVED|RECEIPT\s+NO|INVOICE|TEL|PHONE|SAVINGS?|POINTS|CLUBCARD|REFUND\s+POLICY|THANK|GOODS\s*:)\b/,
+    /\b(?:TOTAL|SUB\s*-?\s*TOTAL|VAT|TAX|CHANGE|CASH|CARD|VISA|MASTERCARD|DEBIT|CREDIT|BALANCE|TENDER(?:ED)?|PAID|DEPOSIT|AUTH|TERMINAL|MERCHANT|APPROVED|RECEIPT\s+NO|INVOICE|TEL|PHONE|SAVINGS?|POINTS|CLUBCARD|REFUND\s+POLICY|THANK|GOODS\s*:)\b/,
   /** Always a discount when it carries an amount. */
   discountStrong: /\b(?:DISCOUNTS?|SAVINGS?|SAVED|MONEY\s+OFF|MULTI\s?-?BUY|PROMO(?:TION)?|PRICE\s+CUT)\b/,
   /** A discount only when the amount is negative (otherwise e.g. a "Reduced" item or a gift-voucher payment). */
@@ -44,6 +45,13 @@ const RE = {
 
 function confidenceFromScore(n: number): FieldConfidence {
   return n >= 3 ? 'high' : n === 2 ? 'medium' : n === 1 ? 'low' : 'none';
+}
+
+function vatValueSource(status: VatStatus, value: Minor | null): FieldSources['vat'] {
+  if (value === null) return 'unidentified';
+  if (status === 'printed') return 'printed';
+  if (status === 'estimated') return 'estimated';
+  return 'calculated';
 }
 
 interface Row {
@@ -229,13 +237,18 @@ function detectPaymentTotals(rows: Row[]): PaymentTotals {
 
 // ---------------------------------------------------------------- merchant
 
-function detectMerchant(rows: Row[]): { value: string | null; confidence: FieldConfidence } {
+function detectMerchant(rows: Row[]): { value: string | null; confidence: FieldConfidence; conflicting: string[] } {
   const top = rows.slice(0, 10);
+  const knownMatches: { name: string; index: number }[] = [];
   for (const name of KNOWN_MERCHANTS) {
     const re = new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s*')}\\b`);
-    if (top.some((r) => re.test(r.up.replace(/,/g, '')))) {
-      return { value: titleCase(name), confidence: 'high' };
-    }
+    const index = top.findIndex((r) => re.test(r.up.replace(/,/g, '')));
+    if (index >= 0) knownMatches.push({ name: titleCase(name), index });
+  }
+  if (knownMatches.length) {
+    // Prefer the brand that appears first in the header; another known brand is a conflict.
+    knownMatches.sort((a, b) => a.index - b.index);
+    return { value: knownMatches[0].name, confidence: 'high', conflicting: knownMatches.slice(1).map((m) => m.name) };
   }
   const ADDRESS = /\b(?:ROAD|RD|STREET|ST|AVENUE|AVE|LANE|SQUARE|PLACE|PARK|QUAY|DRIVE|CO\.?|COUNTY|DUBLIN|CORK|GALWAY|LIMERICK|EIRCODE)\b/;
   const EIRCODE = /\b[AC-FHKNPRTV-Y]\d{2}\s?[0-9AC-FHKNPRTV-Y]{4}\b|\bD\d{1,2}\b/;
@@ -249,9 +262,9 @@ function detectMerchant(rows: Row[]): { value: string | null; confidence: FieldC
     // after the first line ("McMahons of Botanic Avenue" is a name; "Thomas Street" below a logo is not).
     if (/\d/.test(r.text) || r.text.includes(',') || EIRCODE.test(r.up)) continue;
     if (i > 0 && ADDRESS.test(r.up)) continue;
-    return { value: titleCase(r.text.slice(0, 60)), confidence: i === 0 ? 'medium' : 'low' };
+    return { value: titleCase(r.text.slice(0, 60)), confidence: i === 0 ? 'medium' : 'low', conflicting: [] };
   }
-  return { value: null, confidence: 'none' };
+  return { value: null, confidence: 'none', conflicting: [] };
 }
 
 function titleCase(s: string): string {
@@ -265,33 +278,55 @@ function titleCase(s: string): string {
 
 // ---------------------------------------------------------------- date
 
-function detectDate(rows: Row[], today: string): { value: string | null; confidence: FieldConfidence } {
+interface DateDetection {
+  value: string | null;
+  confidence: FieldConfidence;
+  candidates: string[];
+  conflicting: boolean;
+}
+
+/**
+ * Dates on a receipt have different meanings: the sale date, the card terminal
+ * date, a print date, or a settlement date. Prefer an explicitly labelled sale
+ * date; otherwise use the first plain date. Never merge dates from different rows.
+ */
+function detectDate(rows: Row[], today: string): DateDetection {
   const limit = addDays(today, 1);
-  const candidates: { iso: string; labelled: boolean }[] = [];
-  for (const r of rows) {
+  type Candidate = { iso: string; primary: boolean; secondary: boolean; index: number };
+  const candidates: Candidate[] = [];
+  for (const [index, r] of rows.entries()) {
+    const secondary = /\b(?:PRINT(?:ED)?|SETTLE|TERMINAL|CARD|AUTH|EXPIRY|VALID)\b/.test(r.up);
+    const primary = /\b(?:DATE|PURCHASE|TRANSACTION)\b/.test(r.up) && !secondary;
     for (const iso of findDatesInRow(r.text)) {
       if (iso > limit || iso < '2000-01-01') continue;
-      candidates.push({ iso, labelled: /\bDATE\b/.test(r.up) });
+      candidates.push({ iso, primary, secondary, index });
     }
   }
-  if (!candidates.length) return { value: null, confidence: 'none' };
-  const labelled = candidates.find((c) => c.labelled);
-  const distinct = new Set(candidates.map((c) => c.iso));
-  if (labelled) return { value: labelled.iso, confidence: 'high' };
-  return { value: candidates[0].iso, confidence: distinct.size === 1 ? 'high' : 'medium' };
+  if (!candidates.length) return { value: null, confidence: 'none', candidates: [], conflicting: false };
+
+  const primary = candidates.find((c) => c.primary);
+  const plain = candidates.find((c) => !c.secondary);
+  const chosen = primary ?? plain ?? candidates[0];
+  const distinct = [...new Set(candidates.map((c) => c.iso))];
+  return {
+    value: chosen.iso,
+    confidence: primary || distinct.length === 1 ? 'high' : chosen.secondary ? 'low' : 'medium',
+    candidates: distinct,
+    conflicting: distinct.length > 1,
+  };
 }
 
 // ---------------------------------------------------------------- currency
 
-function detectCurrency(text: string, fallback: string): { currency: string; detected: boolean } {
+function detectCurrency(text: string, fallback: string): { currency: string; detected: boolean; conflicting: string[] } {
   const counts = {
     EUR: (text.match(/€|\bEUR\b/gi) ?? []).length,
     GBP: (text.match(/£|\bGBP\b/gi) ?? []).length,
     USD: (text.match(/\$|\bUSD\b/gi) ?? []).length,
   };
-  const best = (Object.entries(counts) as [string, number][]).sort((a, b) => b[1] - a[1])[0];
-  if (best[1] > 0) return { currency: best[0], detected: true };
-  return { currency: fallback, detected: false };
+  const found = (Object.entries(counts) as [string, number][]).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
+  if (found.length) return { currency: found[0][0], detected: true, conflicting: found.slice(1).map(([code]) => code) };
+  return { currency: fallback, detected: false, conflicting: [] };
 }
 
 // ---------------------------------------------------------------- totals
@@ -325,6 +360,9 @@ function detectTotals(rows: Row[]): TotalsResult {
     if (isTotalInclVat || RE.totalStrong.test(r.up)) {
       firstTotalsRow = Math.min(firstTotalsRow, i);
       if (v !== null && !strong) strong = { v, i };
+      else if (v !== null && strong && v !== strong.v) {
+        notes.push(`Two different totals are printed (${(strong.v / 100).toFixed(2)} and ${(v / 100).toFixed(2)}). Please check the total.`);
+      }
       return;
     }
     if (RE.totalWeak.test(r.up)) {
@@ -339,7 +377,8 @@ function detectTotals(rows: Row[]): TotalsResult {
     .map(lastAmount)
     .filter((v): v is Minor => v !== null);
   const cardPayment = rows
-    .filter((r) => RE.payment.test(r.up) && !/\bCASH\b|\bTENDER/.test(r.up) && !RE.change.test(r.up))
+    // A deposit is printed outside the purchase total; it is not a card payment.
+    .filter((r) => RE.payment.test(r.up) && !/\bCASH\b|\bTENDER|\bDEPOSIT\b/.test(r.up) && !RE.change.test(r.up))
     .map(lastAmount)
     .filter((v): v is Minor => v !== null);
 
@@ -518,6 +557,16 @@ function detectVat(rows: Row[], total: Minor | null): VatResult {
       continue;
     }
 
+    // Data row of a rate-less VAT table ("2.60 0.60" under "NET  VAT"). The rate
+    // is inferred later from net + VAT, so it is not required here.
+    const tableDataRow = roles !== null && rolesAge <= 8 && rates.length === 0 && !RE.subtotal.test(r.up);
+    if (tableDataRow && roles && amounts.length === roles.length && !/\bTOTALS?\b/.test(r.up)) {
+      const map: Partial<Record<Role, Minor>> = {};
+      roles.forEach((role, idx) => (map[role] = amounts[idx]));
+      lines.push({ code: null, rateBp: null, net: map.net ?? null, vat: map.vat ?? null, gross: map.gross ?? null, source: 'printed' });
+      continue;
+    }
+
     // Totals row of a VAT table ("TOTAL 30.00 4.20 34.20") or a single VAT total line.
     if (rates.length === 0 && amounts.length >= 1 && !RE.subtotal.test(r.up)) {
       const inTable = roles !== null && rolesAge <= 8;
@@ -668,6 +717,15 @@ export function parseReceiptText(input: string | string[], options: ParseOptions
   const merchant = detectMerchant(rows);
   const date = detectDate(rows, today);
   const currency = detectCurrency(rawText, options.defaultCurrency);
+  if (merchant.conflicting.length) {
+    notes.push(`Two possible merchants were found (${[merchant.value, ...merchant.conflicting].join(', ')}). Please check the merchant name.`);
+  }
+  if (date.conflicting) {
+    notes.push(`Several dates were printed (${date.candidates.join(', ')}). ${date.value} was used as the purchase date; please check it.`);
+  }
+  if (currency.conflicting.length) {
+    notes.push(`More than one currency appears on this receipt (${[currency.currency, ...currency.conflicting].join(', ')}). Please check the currency.`);
+  }
   const totals = detectTotals(rows);
   notes.push(...totals.notes);
   const vat = detectVat(rows, totals.total);
@@ -715,9 +773,20 @@ export function parseReceiptText(input: string | string[], options: ParseOptions
     }
   }
 
+  // Complete each VAT line from its printed values before aggregating, so one
+  // unreadable cell does not discard an otherwise usable VAT breakdown.
+  const knownRates = KNOWN_VAT_RATES_BP[options.region];
+  const completedLines = vat.lines.map((line) => completeVatLine(line, knownRates));
+  if (completedLines.some((l) => l.changed)) {
+    notes.push('Some VAT line amounts were calculated from other printed amounts on the receipt.');
+  }
+  if (completedLines.some((l) => l.inferredRate)) {
+    notes.push('A missing VAT rate was inferred from the printed net and VAT amounts.');
+  }
+  let vatLines = completedLines.map((l) => l.line);
+
   let vatAmount: Minor | null = null;
   let vatStatus: VatStatus = 'not_identified';
-  let vatLines = vat.lines;
   let vatScore = 0;
   const allLinesHaveVat = vatLines.length > 0 && vatLines.every((l) => l.vat !== null);
 
@@ -728,6 +797,8 @@ export function parseReceiptText(input: string | string[], options: ParseOptions
     if (allLinesHaveVat && near(sum(vatLines.map((l) => l.vat)), vatAmount, vatLines.length)) vatScore = 3;
   } else if (allLinesHaveVat) {
     vatAmount = sum(vatLines.map((l) => l.vat));
+    // A complete printed breakdown is printed evidence even when no grand total is
+    // printed; a line that had to be completed makes the aggregate calculated.
     vatStatus = vatLines.every((l) => l.source === 'printed') ? 'printed' : 'calculated';
     vatScore = vatStatus === 'printed' ? 2 : 1;
     if (totals.total !== null && vatLines.every((l) => l.gross !== null) && near(sum(vatLines.map((l) => l.gross)), totals.total, vatLines.length)) {
@@ -792,11 +863,23 @@ export function parseReceiptText(input: string | string[], options: ParseOptions
     notes.push('A VAT rate on this receipt is not a standard rate for the selected region. Please check it.');
   }
 
-  return {
+  const sources: FieldSources = {
+    merchant: merchant.value ? (merchant.conflicting.length ? 'conflict' : 'printed') : 'unidentified',
+    date: date.value ? (date.conflicting || date.confidence === 'low' ? 'conflict' : 'printed') : 'unidentified',
+    currency: currency.detected ? 'printed' : 'unidentified',
+    subtotal: totals.subtotal !== null ? 'printed' : 'unidentified',
+    discount: discount.value !== null ? 'printed' : 'unidentified',
+    vat: vatValueSource(vatStatus, vatAmount),
+    total: totals.total !== null ? 'printed' : 'unidentified',
+  };
+
+  const base: ReceiptDraft = {
     merchant: merchant.value,
     date: date.value,
+    ...(date.candidates.length > 1 ? { dateCandidates: date.candidates } : {}),
     currency: currency.currency,
     currencyDetected: currency.detected,
+    sources,
     subtotal: totals.subtotal,
     discount: discount.value,
     vat: vatAmount,
@@ -814,6 +897,14 @@ export function parseReceiptText(input: string | string[], options: ParseOptions
     rawText,
     source: 'ocr',
   };
+
+  // Fill values that are mathematically implied by printed ones, keeping their
+  // provenance so review can label them Calculated rather than Printed.
+  const derived = deriveDraftValues(base, { region: options.region });
+  if (derived.total !== null && derived.sources.total === 'calculated') {
+    derived.confidence = { ...derived.confidence, total: derived.confidence.total === 'none' ? 'medium' : derived.confidence.total };
+  }
+  return derived;
 }
 
 /** True when ordinary parsing found too little to be useful (AI may help). */

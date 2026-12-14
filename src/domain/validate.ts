@@ -1,4 +1,5 @@
 import { KNOWN_VAT_RATES_BP, type SupportedRegion } from '../config/app';
+import { readPrintedDeposit } from './derive';
 import { addDays, isValidIsoDate, todayIso } from './parser/dates';
 import { readPaymentTotals } from './parser/parseReceipt';
 import { formatMoney, formatRate, sum, vatFromNet, type Minor } from './money';
@@ -7,6 +8,7 @@ import type { ValidationIssue, VatLine, VatStatus } from './types';
 export interface ValidatableReceipt {
   merchant: string | null;
   date: string | null;
+  dateCandidates?: string[];
   currency: string;
   rawText?: string;
   subtotal: Minor | null;
@@ -42,6 +44,15 @@ export function validateReceipt(
   } else if (r.date > addDays(today, 1)) {
     issues.push({ code: 'date_future', severity: 'warning', message: 'The date is in the future.' });
   }
+  const distinctDates = [...new Set(r.dateCandidates ?? [])];
+  if (distinctDates.length > 1) {
+    issues.push({
+      code: 'date_conflict',
+      severity: 'warning',
+      field: 'date',
+      message: `This receipt shows more than one date (${distinctDates.join(', ')}). Please confirm which one is the purchase date.`,
+    });
+  }
 
   if (r.discount !== null && r.discount < 0) {
     issues.push({ code: 'discount_negative', severity: 'error', message: 'Enter the discount as a positive amount.' });
@@ -58,11 +69,21 @@ export function validateReceipt(
   } else if (r.vatStatus !== 'not_identified') {
     issues.push({ code: 'vat_missing', severity: 'error', message: 'VAT is marked as identified but no amount is entered.' });
   }
-  if (r.vatStatus === 'not_identified') {
+  const hasLineVat = r.vatLines.some((l) => l.vat !== null);
+  if (r.vatStatus === 'not_identified' && !hasLineVat) {
     issues.push({
       code: 'vat_unknown',
       severity: 'info',
       message: 'VAT not identified. This receipt is excluded from VAT totals (not counted as zero).',
+    });
+  }
+  if (r.vat === null && hasLineVat) {
+    // A missing aggregate must not invalidate a usable breakdown.
+    issues.push({
+      code: 'vat_summary_missing',
+      severity: 'info',
+      field: 'vat',
+      message: 'The VAT breakdown contains amounts, but no total VAT is set. Total VAT can be calculated from the lines.',
     });
   }
   if (r.vatStatus === 'estimated') {
@@ -76,8 +97,7 @@ export function validateReceipt(
     const offsets = r.discount ? [0, r.discount] : [0];
     // Bottle deposits are often printed outside the subtotal ("Sub-total (excl. deposits)").
     // Only the printed line is trusted; items are no longer read or stored.
-    const printed = /DEPOSIT\s+PA[I1L]D\D*?(\d+)[.,](\d{2})/i.exec(r.rawText ?? '');
-    depositPaid = printed ? Number(printed[1]) * 100 + Number(printed[2]) : null;
+    depositPaid = readPrintedDeposit(r.rawText);
     const depositMatches = depositPaid !== null && depositPaid > 0 && Math.abs(r.subtotal + depositPaid - r.total) <= 1;
     const netMatches = r.vat !== null && offsets.some((d) => Math.abs(r.subtotal! - d + r.vat! - r.total!) <= 1);
     const grossMatches = offsets.some((d) => Math.abs(r.subtotal! - d - r.total!) <= 1);
@@ -113,20 +133,48 @@ export function validateReceipt(
 
   // VAT breakdown checks
   const known = KNOWN_VAT_RATES_BP[opts.region];
+  const seenLines = new Set<string>();
   for (const l of r.vatLines) {
     const label = l.rateBp !== null ? formatRate(l.rateBp) : l.code ?? 'VAT';
+    const key = `${l.rateBp ?? ''}|${l.net ?? ''}|${l.vat ?? ''}|${l.gross ?? ''}`;
+    if (seenLines.has(key)) {
+      issues.push({
+        code: 'vat_duplicate',
+        severity: 'warning',
+        field: 'vat',
+        message: `The ${label} VAT line appears more than once. Please remove the duplicate.`,
+      });
+    }
+    seenLines.add(key);
+    if (l.vat === null) {
+      issues.push({
+        code: 'vat_line_incomplete',
+        severity: 'warning',
+        field: 'vat',
+        message: 'A VAT line has no VAT amount, and it could not be calculated from the other amounts. Please check the breakdown.',
+      });
+    }
     if (l.net !== null && l.vat !== null && l.gross !== null && Math.abs(l.net + l.vat - l.gross) > 1) {
-      issues.push({ code: 'vat_line_sum', severity: 'warning', message: `${label}: net + VAT does not equal gross.` });
+      issues.push({ code: 'vat_line_sum', severity: 'warning', field: 'vat', message: `${label}: net + VAT does not equal gross.` });
     }
     if (l.rateBp !== null && l.net !== null && l.vat !== null && Math.abs(vatFromNet(l.net, l.rateBp) - l.vat) > tol(l.vat, 2)) {
       issues.push({
         code: 'vat_line_rate',
         severity: 'warning',
+        field: 'vat',
         message: `${label}: VAT ${fmt(l.vat)} does not match ${label} of ${fmt(l.net)}.`,
       });
     }
+    if (l.rateBp === null && l.net !== null && l.vat !== null && l.vat > 0) {
+      issues.push({
+        code: 'vat_rate_unidentified',
+        severity: 'warning',
+        field: 'vat',
+        message: 'A VAT line has net and VAT amounts, but its rate could not be matched to a supported rate. Please check it.',
+      });
+    }
     if (l.rateBp !== null && known.length && !known.includes(l.rateBp)) {
-      issues.push({ code: 'vat_rate_unusual', severity: 'info', message: `${label} is not a standard rate in the selected region.` });
+      issues.push({ code: 'vat_rate_unusual', severity: 'info', field: 'vat', message: `${label} is not a standard rate in the selected region.` });
     }
   }
   if (r.vat !== null && r.vatLines.length && r.vatLines.every((l) => l.vat !== null)) {
@@ -135,6 +183,7 @@ export function validateReceipt(
       issues.push({
         code: 'vat_lines_mismatch',
         severity: 'warning',
+        field: 'vat',
         message: `The VAT breakdown adds up to ${fmt(linesVat)}, but total VAT is ${fmt(r.vat)}.`,
       });
     }

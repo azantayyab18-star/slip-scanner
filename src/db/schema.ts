@@ -9,7 +9,7 @@ export interface Db {
 
 export type SqlParam = string | number | null;
 
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 
 /** Forward-only, additive migrations keyed by PRAGMA user_version. Never drops data. */
 const MIGRATIONS: Record<number, string> = {
@@ -87,6 +87,13 @@ const MIGRATIONS: Record<number, string> = {
       owner_user_id TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_receipts_owner ON receipts (owner_user_id, purchase_date);
+  `,
+  // Provenance is additive: old rows simply have no recorded source and are
+  // treated as printed on load, which matches how they were entered.
+  6: `
+    ALTER TABLE receipts ADD COLUMN field_sources TEXT;
+    ALTER TABLE receipts ADD COLUMN date_candidates TEXT;
+    ALTER TABLE vat_lines ADD COLUMN rate_source TEXT;
   `,
 };
 

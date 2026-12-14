@@ -141,4 +141,31 @@ describe('Aramark', () => {
     expect(d.vatLines.map((l) => l.rateBp)).toEqual([2300, 900]);
     expect(warnings(d)).toEqual([]);
   });
+
+  test('VAT analysis with net/VAT only: rates, gross and subtotal are derived', () => {
+    const d = parseReceiptText(
+      [
+        'ARAMARK',
+        'GARDA HEADQUARTERS',
+        '11/12/2026 12:15',
+        'TOTAL 6.50',
+        'VAT ANALYSIS',
+        'NET VAT',
+        '2.60 0.60',
+        '3.03 0.27',
+      ],
+      opts,
+    );
+
+    expect(d.total).toBe(650);
+    expect(d.vat).toBe(87);
+    expect(d.subtotal).toBe(563);
+    expect(d.vatLines.map((l) => l.rateBp)).toEqual([2300, 900]);
+    expect(d.vatLines.map((l) => [l.net, l.vat, l.gross])).toEqual([
+      [260, 60, 320],
+      [303, 27, 330],
+    ]);
+    expect(d.vatStatus).toBe('calculated');
+    expect(warnings(d)).toEqual([]);
+  });
 });

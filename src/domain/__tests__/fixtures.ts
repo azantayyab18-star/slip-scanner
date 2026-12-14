@@ -18,6 +18,16 @@ B 13.50%   2.11   0.29   2.40
 C 0.00%    2.29   0.00   2.29
 TOTAL     14.03   2.50  16.53`,
 
+  /** Catering receipt whose VAT table prints net and VAT but no rate column. */
+  vatTableWithoutRates: `ARAMARK
+GARDA HEADQUARTERS
+11/12/2026 12:15
+TOTAL 6.50
+VAT ANALYSIS
+NET VAT
+2.60 0.60
+3.03 0.27`,
+
   singleVatLine: `THE GREEN BEAN CAFE
 Dublin 2
 21-Mar-2026 09:15

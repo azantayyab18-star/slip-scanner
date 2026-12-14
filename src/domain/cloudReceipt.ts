@@ -1,4 +1,4 @@
-import type { Receipt, VatLine, VatStatus, VatTreatment, ExtractionSource } from './types';
+import type { FieldSources, Receipt, VatLine, VatStatus, VatTreatment, ExtractionSource } from './types';
 
 export interface CloudReceiptPayload {
   merchant: string | null;
@@ -13,6 +13,9 @@ export interface CloudReceiptPayload {
   vatLines: VatLine[];
   source: ExtractionSource;
   note: string | null;
+  /** Additive provenance keys; older clients ignore them and older payloads omit them. */
+  sources?: FieldSources;
+  dateCandidates?: string[];
   createdAt: string;
   updatedAt: string;
 }
@@ -35,9 +38,12 @@ export function toCloudReceiptPayload(receipt: Receipt): CloudReceiptPayload {
       vat: line.vat,
       gross: line.gross,
       source: line.source,
+      ...(line.rateSource ? { rateSource: line.rateSource } : {}),
     })),
     source: receipt.source,
     note: receipt.note,
+    ...(receipt.sources ? { sources: receipt.sources } : {}),
+    ...(receipt.dateCandidates?.length ? { dateCandidates: receipt.dateCandidates } : {}),
     createdAt: receipt.createdAt,
     updatedAt: receipt.updatedAt,
   };

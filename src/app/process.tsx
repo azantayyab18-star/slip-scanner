@@ -64,7 +64,7 @@ export default function Process() {
         setStep('ai');
         try {
           const ai = await requestAiParse(AI_BACKEND, draft.rawText, { currency: settings.currency, region: settings.region });
-          draft = mergeAiResult(draft, ai).draft;
+          draft = mergeAiResult(draft, ai, { region: settings.region }).draft;
         } catch (e) {
           draft = { ...draft, notes: [...draft.notes, `AI assistance unavailable: ${(e as Error).message}`] };
           setAiNote((e as Error).message);

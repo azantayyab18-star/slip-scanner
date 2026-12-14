@@ -104,7 +104,7 @@ For local development, copy `.env.example` to `.env`, fill in the values, and ru
 
 ### Receipt sync and privacy
 
-On the first sign-in, the app asks whether to upload receipt details already saved on that device. If accepted, it uploads merchant, date, totals, VAT, line items and notes. If declined, those existing receipts remain local. New and edited receipts sync automatically, and each account downloads its own synced details on other devices. Photos and raw OCR text are never sent to Supabase; ML Kit recognition remains on-device. Organization administrators can read synced organization details, while members can read only their own rows. The policies are enforced by Supabase RLS, not only by the UI.
+On the first sign-in, the app asks whether to upload receipt details already saved on that device. If accepted, it uploads receipt-level details: merchant, date, totals, discounts, VAT lines, provenance and notes. If declined, those existing receipts remain local. New and edited receipts sync automatically, and each account downloads its own synced details on other devices. Photos and raw OCR text are never sent to Supabase; ML Kit recognition remains on-device. Organization administrators can read synced organization details, while members can read only their own rows. The policies are enforced by Supabase RLS, not only by the UI. Line items are not part of the receipt model and are never uploaded.
 
 Run a new development or production build after setting the Expo public variables. The Supabase project is not included in this repository; live sign-up, email delivery and RLS behavior require your project and provider credentials.
 
@@ -113,7 +113,7 @@ Run a new development or production build after setting the Expo public variable
 | Status | Meaning |
 |---|---|
 | **Printed** | The VAT amount is printed on the receipt, either as a VAT total or as a rate-breakdown table. |
-| **Calculated** | Worked out from printed evidence: a rate together with a printed net or gross amount, or per-item VAT codes with a printed legend, where the items add up to the total. |
+| **Calculated** | Worked out from receipt-level printed evidence: a VAT rate together with a printed net or gross amount, a complete VAT breakdown, or a printed subtotal plus VAT where the tax basis is unambiguous. |
 | **Estimated** | The user chose a single rate on the review screen. Always labelled. |
 | **Not identified** | No reliable figure. **Excluded from VAT totals, never counted as zero.** |
 
@@ -121,7 +121,8 @@ Rules the code follows:
 - Money is stored as integer cents and rates as basis points. VAT from gross is `gross × r / (1 + r)`, using integer round-half-away-from-zero arithmetic (`src/domain/money.ts`).
 - Several rates on one receipt are kept as separate VAT lines. No single rate is ever assumed for the whole receipt.
 - Zero-rated (0% lines) and exempt ("VAT EXEMPT") treatments are set only when the receipt shows them.
-- Validation (`src/domain/validate.ts`) warns when the subtotal plus VAT doesn't equal the total, when items don't add up, when a VAT line doesn't match its rate, or when a rate is unusual for the region.
+- Validation (`src/domain/validate.ts`) warns when the subtotal plus VAT doesn't equal the total, when a VAT line doesn't add up or match its rate, when duplicate or incomplete VAT lines exist, when printed dates conflict, or when a rate is unusual for the region.
+- Calculations use only receipt-level values: printed subtotal, VAT breakdown, printed VAT, gross total, discounts, deposits and payment lines. Missing values are derived only when the tax basis is proven; discounts or deposits that make it ambiguous leave the value unidentified for review.
 
 ## Project layout
 
