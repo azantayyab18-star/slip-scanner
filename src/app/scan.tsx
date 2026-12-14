@@ -16,10 +16,13 @@ const FLASH_ICON = { off: 'flash-off', auto: 'flash-outline', on: 'flash' } as c
 export default function Scan() {
   const [permission, requestPermission] = useCameraPermissions();
   const camera = useRef<CameraView>(null);
+  const capturingRef = useRef(false);
+  const usingPhotoRef = useRef(false);
   const [ready, setReady] = useState(false);
   const [flash, setFlash] = useState<FlashMode>('off');
   const [capturing, setCapturing] = useState(false);
   const [photo, setPhoto] = useState<string | null>(null);
+  const [usingPhoto, setUsingPhoto] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const { pick } = useImportPhoto();
 
@@ -68,7 +71,9 @@ export default function Scan() {
   }
 
   const capture = async () => {
-    if (!camera.current || !ready || capturing) return;
+    // Ref guard closes the window between two taps before React re-renders.
+    if (!camera.current || !ready || capturingRef.current) return;
+    capturingRef.current = true;
     setCapturing(true);
     try {
       const pic = await camera.current.takePictureAsync({ quality: 0.9, shutterSound: false });
@@ -76,6 +81,7 @@ export default function Scan() {
     } catch (e) {
       setCameraError((e as Error).message || 'Could not take the photo. Please try again.');
     } finally {
+      capturingRef.current = false;
       setCapturing(false);
     }
   };
@@ -98,13 +104,25 @@ export default function Scan() {
             Is the whole receipt sharp and readable, including the totals?
           </AppText>
           <View style={styles.reviewBar}>
-            <Button label="Retake" icon="refresh" variant="secondary" size="lg" style={{ flex: 1 }} onPress={() => setPhoto(null)} />
+            <Button label="Retake" icon="refresh" variant="secondary" size="lg" style={{ flex: 1 }} onPress={() => {
+              setPhoto(null);
+              setUsingPhoto(false);
+              usingPhotoRef.current = false;
+              // The camera remounts; wait for onCameraReady again before allowing a capture.
+              setReady(false);
+            }} />
             <Button
               label="Use photo"
               icon="checkmark"
               size="lg"
               style={{ flex: 1 }}
-              onPress={() => router.replace({ pathname: '/process', params: { uri: photo } })}
+              loading={usingPhoto}
+              onPress={() => {
+                if (!photo || usingPhotoRef.current) return;
+                usingPhotoRef.current = true;
+                setUsingPhoto(true);
+                router.replace({ pathname: '/process', params: { uri: photo } });
+              }}
             />
           </View>
         </SafeAreaView>

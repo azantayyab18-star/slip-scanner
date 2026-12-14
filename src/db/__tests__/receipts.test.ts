@@ -25,10 +25,6 @@ const sample = (p: Partial<ReceiptInput> = {}): ReceiptInput => ({
   merchant: 'Freshway Market',
   date: '2026-03-14',
   currency: 'EUR',
-  items: [
-    { description: 'Milk', quantity: null, unitPrice: null, amount: 229, vatCode: 'C' },
-    { description: 'Wine', quantity: 1, unitPrice: 999, amount: 999, vatCode: 'A' },
-  ],
   subtotal: null, discount: null,
   vat: 187,
   total: 1228,
@@ -50,11 +46,10 @@ describe('receipt repository', () => {
   });
   afterEach(() => db.close());
 
-  test('insert and read back, including items and VAT lines', async () => {
+  test('insert and read back, including VAT lines', async () => {
     const id = await insertReceipt(db, sample());
     const r = (await getReceipt(db, id)) as Receipt;
     expect(r).toMatchObject({ merchant: 'Freshway Market', total: 1228, vat: 187, vatStatus: 'printed', currency: 'EUR' });
-    expect(r.items.map((i) => i.description)).toEqual(['Milk', 'Wine']);
     expect(r.vatLines[0]).toEqual({ code: 'A', rateBp: 2300, net: 812, vat: 187, gross: 999, source: 'printed' });
   });
 
@@ -65,9 +60,9 @@ describe('receipt repository', () => {
     expect(r?.vatStatus).toBe('not_identified');
   });
 
-  test('search by merchant and item, filter by date', async () => {
+  test('search by merchant and note, filter by date', async () => {
     await insertReceipt(db, sample({ merchant: 'Tesco', date: '2026-01-05' }));
-    await insertReceipt(db, sample({ merchant: 'Lidl', date: '2026-02-05', items: [{ description: 'Coffee 100%', quantity: null, unitPrice: null, amount: 1228, vatCode: null }] }));
+    await insertReceipt(db, sample({ merchant: 'Lidl', date: '2026-02-05', note: 'Coffee 100%' }));
     expect((await listReceipts(db, { search: 'tes' })).map((r) => r.merchant)).toEqual(['Tesco']);
     expect((await listReceipts(db, { search: 'coffee' })).map((r) => r.merchant)).toEqual(['Lidl']);
     expect(await listReceipts(db, { search: '_' })).toHaveLength(0); // LIKE wildcards are matched literally
@@ -75,15 +70,13 @@ describe('receipt repository', () => {
     expect((await listReceipts(db, { from: '2026-02-01', to: '2026-02-28' })).map((r) => r.merchant)).toEqual(['Lidl']);
     const all = await listReceipts(db);
     expect(all.map((r) => r.merchant)).toEqual(['Lidl', 'Tesco']);
-    expect(all[0].itemCount).toBe(1);
   });
 
-  test('update replaces children', async () => {
+  test('update replaces VAT children', async () => {
     const id = await insertReceipt(db, sample());
-    await updateReceipt(db, id, sample({ merchant: 'Edited', items: [], vatLines: [], vat: null, vatStatus: 'not_identified' }));
+    await updateReceipt(db, id, sample({ merchant: 'Edited', vatLines: [], vat: null, vatStatus: 'not_identified' }));
     const r = await getReceipt(db, id);
     expect(r?.merchant).toBe('Edited');
-    expect(r?.items).toEqual([]);
     expect(r?.vatLines).toEqual([]);
     await expect(updateReceipt(db, 'missing', sample())).rejects.toThrow('Receipt not found');
   });

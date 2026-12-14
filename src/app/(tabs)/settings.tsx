@@ -12,7 +12,7 @@ import { AI_AVAILABLE, APP_CONFIG, CURRENCIES, REGIONS } from '@/config/app';
 import { countReceipts, deleteAllReceipts, listReceipts } from '@/db/receipts';
 import { exportReceiptsCsv } from '@/services/export';
 import { deleteAllReceiptImages } from '@/services/images';
-import { isOcrAvailable } from '@/services/ocr';
+import { exportLastOcrLines, isOcrAvailable } from '@/services/ocr';
 import { useApp } from '@/state/AppState';
 import { colors, spacing } from '@/theme/tokens';
 
@@ -69,6 +69,15 @@ export default function Settings() {
     }
   };
 
+  const exportOcrGeometry = async () => {
+    try {
+      const uri = await exportLastOcrLines();
+      Alert.alert('Raw OCR lines exported', uri);
+    } catch (error) {
+      Alert.alert('Could not export OCR lines', (error as Error).message);
+    }
+  };
+
   const wipe = () =>
     Alert.alert('Delete all receipts?', `This permanently deletes ${count ?? 'all'} receipts and their photos from this device. It cannot be undone.`, [
       { text: 'Cancel', style: 'cancel' },
@@ -91,7 +100,7 @@ export default function Settings() {
     if (deletingAccount) return;
     Alert.alert(
       'Delete your account?',
-      'This permanently deletes your Receiptly account and the receipt details synced to our servers. If you created an organisation, it will be deleted and its members removed. Receipts saved on this device stay on this device. This cannot be undone.',
+      'This permanently deletes your Slipora account and the receipt details synced to our servers. If you created an organisation, it will be deleted and its members removed. Receipts saved on this device stay on this device. This cannot be undone.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -266,6 +275,17 @@ export default function Settings() {
           await updateSetting('onboardingComplete', false);
           router.replace('/onboarding');
         }} />
+        {__DEV__ ? (
+          <>
+            <Divider />
+            <ListRow
+              icon="bug-outline"
+              title="Export last raw OCR lines"
+              detail="Development only · ML Kit text, frames and corner points"
+              onPress={() => void exportOcrGeometry()}
+            />
+          </>
+        ) : null}
       </Card>
       <AppText variant="caption" tone="subtle">
         {APP_CONFIG.name} helps you keep track of VAT shown on receipts. It is not tax advice: check figures against the original receipt before using them in a tax return.

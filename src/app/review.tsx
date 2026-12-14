@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Pressable, StyleSheet, View } from 'react-native';
 import { VAT_STATUS_META, VAT_TREATMENT_LABEL } from '@/components/receipt/VatBadge';
 import { AppText } from '@/components/ui/AppText';
@@ -14,21 +14,13 @@ import { CURRENCIES, CURRENT_VAT_RATES_BP } from '@/config/app';
 import { getReceipt, insertReceipt, newId, updateReceipt, type ReceiptInput } from '@/db/receipts';
 import { formatRate, parseUserAmount, toInputString, vatFromGross } from '@/domain/money';
 import { isValidIsoDate, todayIso } from '@/domain/parser/dates';
-import type { FieldConfidence, ReceiptDraft, ReceiptItem, VatLine, VatStatus, VatTreatment } from '@/domain/types';
+import type { FieldConfidence, ReceiptDraft, VatLine, VatStatus, VatTreatment } from '@/domain/types';
 import { hasBlockingIssues, validateReceipt } from '@/domain/validate';
 import { persistReceiptImage } from '@/services/images';
 import { useApp, useMoney } from '@/state/AppState';
 import { dropDraft, getDraft } from '@/state/drafts';
 import { useStartScan } from '@/state/useStartScan';
 import { colors, radius, spacing } from '@/theme/tokens';
-
-interface ItemForm {
-  key: string;
-  description: string;
-  amount: string;
-  /** Parsed attributes kept through edits (unit price dropped if the amount changes). */
-  orig?: ReceiptItem;
-}
 
 interface Form {
   merchant: string;
@@ -41,14 +33,10 @@ interface Form {
   vatStatus: VatStatus;
   vatTreatment: VatTreatment;
   vatLines: VatLine[];
-  items: ItemForm[];
   note: string;
 }
 
-let keySeq = 0;
-const nextKey = () => `i${keySeq++}`;
-
-function toForm(d: Pick<ReceiptDraft, 'merchant' | 'date' | 'currency' | 'subtotal' | 'discount' | 'vat' | 'total' | 'vatStatus' | 'vatTreatment' | 'vatLines' | 'items'>, note: string | null): Form {
+function toForm(d: Pick<ReceiptDraft, 'merchant' | 'date' | 'currency' | 'subtotal' | 'discount' | 'vat' | 'total' | 'vatStatus' | 'vatTreatment' | 'vatLines'>, note: string | null): Form {
   return {
     merchant: d.merchant ?? '',
     date: d.date ?? '',
@@ -60,7 +48,6 @@ function toForm(d: Pick<ReceiptDraft, 'merchant' | 'date' | 'currency' | 'subtot
     vatStatus: d.vatStatus,
     vatTreatment: d.vatTreatment,
     vatLines: d.vatLines,
-    items: d.items.map((i) => ({ key: nextKey(), description: i.description, amount: toInputString(i.amount), orig: i })),
     note: note ?? '',
   };
 }
@@ -84,6 +71,7 @@ export default function Review() {
   const [imageUri, setImageUri] = useState<string | null>(pending?.imageUri ?? null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const [showRaw, setShowRaw] = useState(false);
   const [original, setOriginal] = useState<{ rawText: string; source: ReceiptDraft['source'] }>({
     rawText: pending?.draft.rawText ?? '',
@@ -105,24 +93,11 @@ export default function Review() {
 
   const parsed = useMemo(() => {
     if (!form) return null;
-    const items: ReceiptItem[] = [];
-    for (const i of form.items) {
-      const amount = parseUserAmount(i.amount);
-      const description = i.description.trim();
-      if (amount === null || !description) continue;
-      const same = i.orig?.amount === amount;
-      items.push({
-        description,
-        amount,
-        quantity: i.orig?.quantity ?? null,
-        unitPrice: same ? (i.orig?.unitPrice ?? null) : null,
-        vatCode: i.orig?.vatCode ?? null,
-      });
-    }
     return {
       merchant: form.merchant.trim() || null,
       date: form.date.trim() || null,
       currency: form.currency,
+      rawText: original.rawText,
       subtotal: parseUserAmount(form.subtotal),
       discount: parseUserAmount(form.discount),
       vat: parseUserAmount(form.vat),
@@ -130,9 +105,8 @@ export default function Review() {
       vatStatus: form.vatStatus,
       vatTreatment: form.vatTreatment,
       vatLines: form.vatLines,
-      items,
     };
-  }, [form]);
+  }, [form, original.rawText]);
 
   const fieldErrors = useMemo(() => {
     if (!form) return {};
@@ -205,7 +179,9 @@ export default function Review() {
   const canSave = !hasBlockingIssues(issues) && !Object.values(fieldErrors).some(Boolean) && !saving;
 
   const save = async () => {
-    if (!canSave || parsed.total === null) return;
+    // Ref guard guarantees one insert even if two taps land before state updates.
+    if (!canSave || parsed.total === null || savingRef.current) return;
+    savingRef.current = true;
     setSaving(true);
     try {
       const input: ReceiptInput = {
@@ -238,6 +214,7 @@ export default function Review() {
     } catch (e) {
       Alert.alert('Could not save', (e as Error).message || 'Please try again.');
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
@@ -448,49 +425,11 @@ export default function Review() {
                 ))}
               </View>
               <AppText variant="caption" tone="subtle">
-                Only use this if every item on the receipt has the same rate. Estimated VAT is labelled as such.
+                Only use this if every purchase on the receipt has the same rate. Estimated VAT is labelled as such.
               </AppText>
             </View>
           ) : null}
         </View>
-      </Card>
-
-      <SectionTitle
-        title={`Items${form.items.length ? ` (${form.items.length})` : ''}`}
-        action={<Button label="Add item" icon="add" variant="ghost" onPress={() => set('items', [...form.items, { key: nextKey(), description: '', amount: '' }])} />}
-      />
-      <Card padded={form.items.length === 0}>
-        {form.items.length === 0 ? (
-          <AppText tone="muted" variant="label">
-            No items were identified. Items are optional.
-          </AppText>
-        ) : (
-          form.items.map((it, idx) => (
-            <View key={it.key} style={[styles.itemRow, idx > 0 && styles.itemDivider]}>
-              <View style={{ flex: 1.6 }}>
-                <Field
-                  label={`Item ${idx + 1}`}
-                  value={it.description}
-                  onChangeText={(t) => set('items', form.items.map((x) => (x.key === it.key ? { ...x, description: t } : x)))}
-                  placeholder="Description"
-                />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Field
-                  label="Amount"
-                  value={it.amount}
-                  onChangeText={(t) => set('items', form.items.map((x) => (x.key === it.key ? { ...x, amount: t } : x)))}
-                  placeholder="0.00"
-                  keyboardType="numbers-and-punctuation"
-                  error={it.amount.trim() && parseUserAmount(it.amount) === null ? 'Invalid' : null}
-                />
-              </View>
-              <View style={{ paddingTop: 20 }}>
-                <IconButton icon="trash-outline" label={`Remove item ${idx + 1}`} tone="danger" onPress={() => set('items', form.items.filter((x) => x.key !== it.key))} />
-              </View>
-            </View>
-          ))
-        )}
       </Card>
 
       <SectionTitle title="Note" />
@@ -557,7 +496,5 @@ const styles = StyleSheet.create({
   },
   vatRow: { flexDirection: 'row', alignItems: 'center', minHeight: 36 },
   vatCell: { flex: 1 },
-  itemRow: { flexDirection: 'row', gap: spacing.sm, alignItems: 'flex-start', padding: spacing.md },
-  itemDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
   rawToggle: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 44 },
 });

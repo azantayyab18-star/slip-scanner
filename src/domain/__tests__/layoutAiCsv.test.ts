@@ -17,7 +17,7 @@ describe('linesToRows', () => {
     expect(rows).toEqual(['SHOP', 'MILK   2.29', 'TOTAL   2.29']);
   });
 
-  test('end-to-end: column fragments parse into items and totals', () => {
+  test('end-to-end: column fragments parse into a total', () => {
     const rows = linesToRows([
       { text: 'Bread', frame: { left: 10, top: 100, width: 60, height: 20 } },
       { text: '2.10', frame: { left: 300, top: 100, width: 40, height: 20 } },
@@ -26,7 +26,6 @@ describe('linesToRows', () => {
     ]);
     const d = parseReceiptText(rows, opts);
     expect(d.total).toBe(210);
-    expect(d.items).toHaveLength(1);
   });
 });
 

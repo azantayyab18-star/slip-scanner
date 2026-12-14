@@ -12,7 +12,6 @@ test('a pending receipt-sync choice opens from a modal route', async () => {
       merchant: 'Local Test Shop',
       date: '2026-01-01',
       currency: 'EUR',
-      items: [],
       subtotal: null,
       discount: null,
       vat: null,

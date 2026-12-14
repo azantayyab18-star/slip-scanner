@@ -24,14 +24,6 @@ export interface VatLine {
   source: 'printed' | 'calculated' | 'estimated';
 }
 
-export interface ReceiptItem {
-  description: string;
-  quantity: number | null;
-  unitPrice: Minor | null;
-  amount: Minor;
-  vatCode: string | null;
-}
-
 export type FieldConfidence = 'high' | 'medium' | 'low' | 'none';
 
 export interface ReceiptDraft {
@@ -41,7 +33,6 @@ export interface ReceiptDraft {
   currency: string;
   /** Whether the currency was evidenced on the receipt or assumed from settings. */
   currencyDetected: boolean;
-  items: ReceiptItem[];
   subtotal: Minor | null;
   /** Total discount/savings shown on the receipt (positive). Null when none is shown. */
   discount: Minor | null;
@@ -80,4 +71,6 @@ export interface ValidationIssue {
   code: string;
   severity: IssueSeverity;
   message: string;
+  /** The form field the user should check, when the issue is field-specific. */
+  field?: 'merchant' | 'date' | 'total' | 'subtotal' | 'discount' | 'vat';
 }

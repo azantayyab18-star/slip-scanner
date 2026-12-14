@@ -1,6 +1,6 @@
 import { KNOWN_VAT_RATES_BP, type SupportedRegion } from '../../config/app';
 import { parseRateBp, sum, vatFromGross, vatFromNet, type Minor } from '../money';
-import type { FieldConfidence, ReceiptDraft, ReceiptItem, VatLine, VatStatus, VatTreatment } from '../types';
+import type { FieldConfidence, ReceiptDraft, VatLine, VatStatus, VatTreatment } from '../types';
 import { addDays, findDatesInRow, todayIso } from './dates';
 import { findAmounts, findRates, letterCount, normalizeRow, stripSpans, type AmountToken } from './tokens';
 
@@ -12,6 +12,7 @@ export interface ParseOptions {
 }
 
 const KNOWN_MERCHANTS = [
+  'DAY TODAY',
   'TESCO', 'DUNNES STORES', 'SUPERVALU', 'LIDL', 'ALDI', 'CENTRA', 'EUROSPAR', 'SPAR', 'MACE', 'LONDIS',
   'CIRCLE K', 'APPLEGREEN', 'PENNEYS', 'PRIMARK', 'BOOTS', 'WOODIES', 'HARVEY NORMAN', 'IKEA', 'MARKS & SPENCER',
   'M&S', 'EASONS', 'DEALZ', 'HOLLAND & BARRETT', 'TK MAXX', 'HOMESTORE', 'EURO GIANT', 'MAXOL', 'TOPAZ',
@@ -195,13 +196,44 @@ function lastAmount(row: Row): Minor | null {
   return row.amounts.length ? row.amounts[row.amounts.length - 1].value : null;
 }
 
+interface PaymentTotals {
+  paid: Minor;
+  change: Minor | null;
+}
+
+/**
+ * Tendered payments and change, used only to cross-check the printed total.
+ * Voucher lines under "Paid by" count as payments, not discounts.
+ */
+export function readPaymentTotals(input: string | string[]): PaymentTotals {
+  return detectPaymentTotals(toRows(input));
+}
+
+function detectPaymentTotals(rows: Row[]): PaymentTotals {
+  let paid = 0;
+  let change: Minor | null = null;
+  for (const r of rows) {
+    const v = lastAmount(r);
+    if (v === null) continue;
+    if (RE.change.test(r.up)) {
+      if (change === null) change = v;
+      continue;
+    }
+    if (!RE.payment.test(r.up) || RE.vatWord.test(r.up)) continue;
+    // "Visa total", "Card number" and similar labels are not tender amounts.
+    if (RE.nonItem.test(r.up.replace(RE.payment, ''))) continue;
+    if (v > 0) paid += v;
+  }
+  return { paid, change };
+}
+
 // ---------------------------------------------------------------- merchant
 
 function detectMerchant(rows: Row[]): { value: string | null; confidence: FieldConfidence } {
   const top = rows.slice(0, 10);
   for (const name of KNOWN_MERCHANTS) {
     const re = new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s*')}\\b`);
-    if (top.some((r) => re.test(r.up))) {
+    if (top.some((r) => re.test(r.up.replace(/,/g, '')))) {
       return { value: titleCase(name), confidence: 'high' };
     }
   }
@@ -543,8 +575,20 @@ function detectDiscount(rows: Row[]): { value: Minor | null; lines: number } {
 
 // ---------------------------------------------------------------- items
 
-function detectItems(rows: Row[], end: number): ReceiptItem[] {
-  const items: ReceiptItem[] = [];
+/**
+ * Internal only: line detection is still needed to calculate VAT from printed
+ * per-item VAT codes. Items are not part of the saved/exported receipt.
+ */
+interface PricedLine {
+  description: string;
+  quantity: number | null;
+  unitPrice: Minor | null;
+  amount: Minor;
+  vatCode: string | null;
+}
+
+function detectItems(rows: Row[], end: number): PricedLine[] {
+  const items: PricedLine[] = [];
   let pendingQty: { qty: number; unit: Minor } | null = null;
   const stop = Math.min(end, rows.length);
   for (let i = 0; i < stop; i++) {
@@ -575,7 +619,7 @@ function detectItems(rows: Row[], end: number): ReceiptItem[] {
       }
       continue;
     }
-    const item: ReceiptItem = {
+    const item: PricedLine = {
       description: description.slice(0, 80),
       quantity: qty?.qty ?? null,
       unitPrice: qty?.unit ?? (r.amounts.length >= 2 ? r.amounts[r.amounts.length - 2].value : null),
@@ -599,7 +643,7 @@ function detectItems(rows: Row[], end: number): ReceiptItem[] {
  * start with a number, so a product name like "6 Eggs Omega 3" stays intact.
  * Never "2 Litre Milk" or "500g Butter".
  */
-function applyQuantityColumn(items: ReceiptItem[]): void {
+function applyQuantityColumn(items: PricedLine[]): void {
   const LEAD = /^(\d{1,2})\s+(?!(?:KG|G|L|LTR|LITRES?|ML|CL|PK|PACK|X)\b)([A-Za-zÀ-ÿ].*)$/i;
   const candidates = items.filter((it) => it.quantity === null && LEAD.test(it.description));
   if (candidates.length < 2 || candidates.length < items.length / 2) return;
@@ -628,27 +672,47 @@ export function parseReceiptText(input: string | string[], options: ParseOptions
   notes.push(...totals.notes);
   const vat = detectVat(rows, totals.total);
   notes.push(...vat.notes);
+  // Items are kept internal: they are only needed for the printed-VAT-code calculation below.
   const items = detectItems(rows, totals.firstTotalsRow);
   const discount = detectDiscount(rows);
-  const itemsSum = sum(items.map((it) => it.amount));
+  const vatTableGross =
+    vat.lines.length && vat.lines.every((l) => l.gross !== null) ? sum(vat.lines.map((l) => l.gross)) : null;
 
   // A voucher used as payment (e.g. Re-turn "RR DISCOUNT") can leave only the card amount
-  // looking like the total. Correct it only when the items and the VAT table agree on a
-  // higher figure and the difference is printed next to voucher/payment wording.
-  if (totals.total !== null && vat.lines.length && vat.lines.every((l) => l.gross !== null)) {
-    const gross = sum(vat.lines.map((l) => l.gross));
-    const gap = itemsSum - totals.total;
+  // looking like the total. Correct it only when the VAT table's gross total is higher and
+  // the difference is printed next to voucher/payment wording.
+  if (totals.total !== null && vatTableGross !== null) {
+    const gap = vatTableGross - totals.total;
     const voucher =
+      gap > 0 &&
       rows.some((r) => /\bRR\s+DISCOUNT\b|\bRE-?TURN\b|\bVOUCHER\b|\bPAID\s+BY\b/.test(r.up)) &&
       rows.some((r) => r.amounts.some((a) => Math.abs(a.value) === gap));
-    if (gap > 0 && near(gross, itemsSum, 1) && voucher) {
-      totals.total = itemsSum;
+    if (voucher) {
+      totals.total = vatTableGross;
       if (discount.value === gap) discount.value = null;
       notes.push('Part of this purchase was paid with a voucher. The total includes it.');
     }
   }
+  if (totals.total !== null && vatTableGross !== null && near(vatTableGross, totals.total, 1)) {
+    totals.totalScore += 1;
+  }
+  // Internal line sum still corroborates a weak printed total, even though items are
+  // no longer part of the draft or validation output.
+  const itemsSum = sum(items.map((it) => it.amount));
+
   if (totals.total !== null && items.length && (near(itemsSum, totals.total, 1) || near(itemsSum - (discount.value ?? 0), totals.total, 1))) {
     totals.totalScore += 1;
+  }
+
+  // Payments and change are a separate cross-check. A mismatch is flagged for review; the
+  // printed total is never replaced with a guessed figure.
+  const payments = detectPaymentTotals(rows);
+  if (totals.total !== null && payments.paid > 0) {
+    const netPaid = payments.paid - (payments.change ?? 0);
+    if (!near(netPaid, totals.total, 1)) {
+      notes.push('The payments on this receipt do not add up to the total. Please check the total.');
+      totals.totalScore = Math.min(totals.totalScore, 1);
+    }
   }
 
   let vatAmount: Minor | null = null;
@@ -695,6 +759,27 @@ export function parseReceiptText(input: string | string[], options: ParseOptions
     }
   }
 
+  // Cross-check the VAT breakdown. A failure lowers confidence and adds a note so the
+  // review screen asks the user to check it; values are not silently recalculated.
+  const brokenVatLines = vatLines.filter(
+    (l) => l.net !== null && l.vat !== null && l.gross !== null && Math.abs(l.net + l.vat - l.gross) > 1,
+  );
+  if (brokenVatLines.length) {
+    notes.push('Some VAT lines do not add up (net + VAT does not equal gross). Please check the VAT breakdown.');
+    vatScore = Math.min(vatScore, 1);
+  }
+  if (totals.total !== null && vatLines.length && vatLines.every((l) => l.gross !== null)) {
+    const gross = sum(vatLines.map((l) => l.gross));
+    const matchesTotal = near(gross, totals.total, vatLines.length);
+    const matchesSubtotal = totals.subtotal !== null && near(gross, totals.subtotal, vatLines.length);
+    const matchesBeforeDiscount =
+      discount.value !== null && near(gross, totals.total + discount.value, vatLines.length);
+    if (!matchesTotal && !matchesSubtotal && !matchesBeforeDiscount) {
+      notes.push('The VAT breakdown does not cover the receipt total. Please check the VAT lines.');
+      vatScore = Math.min(vatScore, 1);
+    }
+  }
+
   let vatTreatment: VatTreatment = 'unknown';
   const rates = new Set(vatLines.map((l) => l.rateBp).filter((r): r is number => r !== null));
   if (vat.exempt && vatLines.length === 0) vatTreatment = 'exempt';
@@ -712,7 +797,6 @@ export function parseReceiptText(input: string | string[], options: ParseOptions
     date: date.value,
     currency: currency.currency,
     currencyDetected: currency.detected,
-    items,
     subtotal: totals.subtotal,
     discount: discount.value,
     vat: vatAmount,

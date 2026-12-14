@@ -146,7 +146,7 @@ export default function Process() {
                 </AppText>
               ) : null}
               <AppText variant="caption" tone="muted">
-                Text recognition runs on your device.{aiActive ? ' If needed, the recognised text (not the photo) is sent to Receiptly AI.' : ''}
+                Text recognition runs on your device.{aiActive ? ' If needed, the recognised text (not the photo) is sent to Slipora AI.' : ''}
               </AppText>
             </View>
           </Card>
