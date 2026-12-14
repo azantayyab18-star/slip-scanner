@@ -31,7 +31,7 @@ const RE = {
   payment: /\b(?:VISA|MASTERCARD|MASTER\s?CARD|DEBIT|CREDIT|CARD|CONTACTLESS|AMEX|MAESTRO|APPLE\s?PAY|GOOGLE\s?PAY|CASH|TENDER(?:ED)?|PAID)\b/,
   change: /\bCHANGE\b/,
   nonItem:
-    /\b(?:TOTAL|SUB\s*-?\s*TOTAL|VAT|TAX|CHANGE|CASH|CARD|VISA|MASTERCARD|DEBIT|CREDIT|BALANCE|TENDER(?:ED)?|PAID|AUTH|TERMINAL|MERCHANT|APPROVED|RECEIPT\s+NO|INVOICE|TEL|PHONE|SAVINGS?|POINTS|CLUBCARD|REFUND\s+POLICY|THANK)\b/,
+    /\b(?:TOTAL|SUB\s*-?\s*TOTAL|VAT|TAX|CHANGE|CASH|CARD|VISA|MASTERCARD|DEBIT|CREDIT|BALANCE|TENDER(?:ED)?|PAID|AUTH|TERMINAL|MERCHANT|APPROVED|RECEIPT\s+NO|INVOICE|TEL|PHONE|SAVINGS?|POINTS|CLUBCARD|REFUND\s+POLICY|THANK|GOODS\s*:)\b/,
   /** Always a discount when it carries an amount. */
   discountStrong: /\b(?:DISCOUNTS?|SAVINGS?|SAVED|MONEY\s+OFF|MULTI\s?-?BUY|PROMO(?:TION)?|PRICE\s+CUT)\b/,
   /** A discount only when the amount is negative (otherwise e.g. a "Reduced" item or a gift-voucher payment). */
@@ -631,6 +631,22 @@ export function parseReceiptText(input: string | string[], options: ParseOptions
   const items = detectItems(rows, totals.firstTotalsRow);
   const discount = detectDiscount(rows);
   const itemsSum = sum(items.map((it) => it.amount));
+
+  // A voucher used as payment (e.g. Re-turn "RR DISCOUNT") can leave only the card amount
+  // looking like the total. Correct it only when the items and the VAT table agree on a
+  // higher figure and the difference is printed next to voucher/payment wording.
+  if (totals.total !== null && vat.lines.length && vat.lines.every((l) => l.gross !== null)) {
+    const gross = sum(vat.lines.map((l) => l.gross));
+    const gap = itemsSum - totals.total;
+    const voucher =
+      rows.some((r) => /\bRR\s+DISCOUNT\b|\bRE-?TURN\b|\bVOUCHER\b|\bPAID\s+BY\b/.test(r.up)) &&
+      rows.some((r) => r.amounts.some((a) => Math.abs(a.value) === gap));
+    if (gap > 0 && near(gross, itemsSum, 1) && voucher) {
+      totals.total = itemsSum;
+      if (discount.value === gap) discount.value = null;
+      notes.push('Part of this purchase was paid with a voucher. The total includes it.');
+    }
+  }
   if (totals.total !== null && items.length && (near(itemsSum, totals.total, 1) || near(itemsSum - (discount.value ?? 0), totals.total, 1))) {
     totals.totalScore += 1;
   }

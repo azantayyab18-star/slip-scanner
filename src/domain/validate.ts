@@ -7,7 +7,7 @@ export interface ValidatableReceipt {
   merchant: string | null;
   date: string | null;
   currency: string;
-  items: { amount: Minor }[];
+  items: { amount: Minor; description?: string }[];
   subtotal: Minor | null;
   discount: Minor | null;
   vat: Minor | null;
@@ -72,9 +72,12 @@ export function validateReceipt(
   if (r.total !== null && r.subtotal !== null) {
     // The subtotal may be printed before or after discounts are taken off.
     const offsets = r.discount ? [0, r.discount] : [0];
+    // Bottle deposits are often printed outside the subtotal ("Sub-total (excl. deposits)").
+    const deposits = sum(r.items.filter((i) => /\bDEPOSIT\b/i.test(i.description ?? '')).map((i) => i.amount));
+    const depositMatches = deposits > 0 && Math.abs(r.subtotal + deposits - r.total) <= 1;
     const netMatches = r.vat !== null && offsets.some((d) => Math.abs(r.subtotal! - d + r.vat! - r.total!) <= 1);
     const grossMatches = offsets.some((d) => Math.abs(r.subtotal! - d - r.total!) <= 1);
-    if (!netMatches && !grossMatches) {
+    if (!netMatches && !grossMatches && !depositMatches) {
       issues.push({
         code: 'subtotal_mismatch',
         severity: 'warning',
