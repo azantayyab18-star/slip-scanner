@@ -71,7 +71,7 @@ Rules:
 - Only report values that are explicitly printed in the text. Use null when a value is not printed.
 - Never calculate, estimate or infer VAT. Only report VAT amounts that are printed.
 - Copy amounts exactly as printed, formatted with a dot and two decimals (e.g. "12.30").
-- "total" is the final amount paid. "subtotal" is only a value labelled subtotal.
+- "total" is the printed purchase total before payment, not the card amount. Vouchers listed under "Paid by" (e.g. Re-turn "RR DISCOUNT") are payments, not discounts. "subtotal" is only a value labelled subtotal.
 - Do not treat savings, points, change or cash tendered as items or totals.
 - "discount" is the printed total of savings/discounts (e.g. "TOTAL SAVINGS"); if only separate discount lines are printed, use the largest single one only if there is exactly one, otherwise null.
 - date must be YYYY-MM-DD; receipts in IE/GB use day-first dates.
