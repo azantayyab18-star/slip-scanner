@@ -15,6 +15,11 @@ export function normalizeRow(row: string): string {
     .split(/\s+/)
     .map(fixNumericToken)
     .join(' ')
+    // A euro sign read as "F" and zeros read as "O": "FO.0O" -> "0.00"
+    .replace(/(?<= )F(?=[\dO]+\.[\dO]{2}(?![\w.]))/g, '')
+    .replace(/(?<= )[\dO]+\.[\dO]{2}(?![\w.])/g, (m) => m.replace(/O/g, '0'))
+    // A lost decimal point before a VAT letter: "CRISPS 1 95 D" -> "1.95 D"
+    .replace(/(?<=[A-Za-z] )(\d{1,2}) (\d{2})(?= [A-G]$)/, '$1.$2')
     // "12 . 50" or "12 ,50" -> "12.50"
     .replace(/(\d)\s+([.,])\s*(\d{2})(?!\d)/g, '$1$2$3')
     // "€ 12.50" -> "€12.50"

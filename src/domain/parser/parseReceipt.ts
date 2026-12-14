@@ -12,6 +12,7 @@ export interface ParseOptions {
 }
 
 const KNOWN_MERCHANTS = [
+  'DAY TODAY',
   'TESCO', 'DUNNES STORES', 'SUPERVALU', 'LIDL', 'ALDI', 'CENTRA', 'EUROSPAR', 'SPAR', 'MACE', 'LONDIS',
   'CIRCLE K', 'APPLEGREEN', 'PENNEYS', 'PRIMARK', 'BOOTS', 'WOODIES', 'HARVEY NORMAN', 'IKEA', 'MARKS & SPENCER',
   'M&S', 'EASONS', 'DEALZ', 'HOLLAND & BARRETT', 'TK MAXX', 'HOMESTORE', 'EURO GIANT', 'MAXOL', 'TOPAZ',
@@ -201,7 +202,7 @@ function detectMerchant(rows: Row[]): { value: string | null; confidence: FieldC
   const top = rows.slice(0, 10);
   for (const name of KNOWN_MERCHANTS) {
     const re = new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s*')}\\b`);
-    if (top.some((r) => re.test(r.up))) {
+    if (top.some((r) => re.test(r.up.replace(/,/g, '')))) {
       return { value: titleCase(name), confidence: 'high' };
     }
   }

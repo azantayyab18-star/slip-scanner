@@ -8,6 +8,7 @@ export interface ValidatableReceipt {
   date: string | null;
   currency: string;
   items: { amount: Minor; description?: string }[];
+  rawText?: string;
   subtotal: Minor | null;
   discount: Minor | null;
   vat: Minor | null;
@@ -74,7 +75,10 @@ export function validateReceipt(
     const offsets = r.discount ? [0, r.discount] : [0];
     // Bottle deposits are often printed outside the subtotal ("Sub-total (excl. deposits)").
     const deposits = sum(r.items.filter((i) => /\bDEPOSIT\b/i.test(i.description ?? '')).map((i) => i.amount));
-    const depositMatches = deposits > 0 && Math.abs(r.subtotal + deposits - r.total) <= 1;
+    // The printed "Deposit Paid" line is more reliable than OCR'd item names.
+    const printed = /DEPOSIT\s+PA[I1L]D\D*?(\d+)[.,](\d{2})/i.exec(r.rawText ?? '');
+    const paid = printed ? Number(printed[1]) * 100 + Number(printed[2]) : deposits;
+    const depositMatches = paid > 0 && Math.abs(r.subtotal + paid - r.total) <= 1;
     const netMatches = r.vat !== null && offsets.some((d) => Math.abs(r.subtotal! - d + r.vat! - r.total!) <= 1);
     const grossMatches = offsets.some((d) => Math.abs(r.subtotal! - d - r.total!) <= 1);
     if (!netMatches && !grossMatches && !depositMatches) {
