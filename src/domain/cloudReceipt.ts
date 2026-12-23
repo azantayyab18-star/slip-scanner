@@ -6,6 +6,7 @@ export interface CloudReceiptPayload {
   currency: string;
   subtotal: number | null;
   discount: number | null;
+  voucher?: number | null;
   vat: number | null;
   total: number;
   vatStatus: VatStatus;
@@ -27,6 +28,7 @@ export function toCloudReceiptPayload(receipt: Receipt): CloudReceiptPayload {
     currency: receipt.currency,
     subtotal: receipt.subtotal,
     discount: receipt.discount,
+    ...(receipt.voucher != null ? { voucher: receipt.voucher } : {}),
     vat: receipt.vat,
     total: receipt.total,
     vatStatus: receipt.vatStatus,

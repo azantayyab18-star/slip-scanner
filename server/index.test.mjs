@@ -5,7 +5,11 @@ process.env.SUPABASE_URL = 'https://supabase.example.test';
 process.env.SUPABASE_SERVICE_ROLE_KEY = 'service-role-key';
 process.env.RECEIPTLY_CLIENT_TOKEN = '';
 
-const { renameOrganizationMember, deleteAccount } = await import('./index.mjs');
+process.env.BREVO_API_KEY = 'test';
+process.env.INVITE_FROM_EMAIL = 'test@example.test';
+process.env.RECEIPTLY_INVITE_URL = 'receiptly://account';
+
+const { renameOrganizationMember, deleteAccount, inviteOrganizationMember } = await import('./index.mjs');
 
 function jsonResponse(status, data) {
   const body = data === null ? '' : JSON.stringify(data);
@@ -199,3 +203,32 @@ test('an account that is already gone is treated as deleted', async () => {
 
   assert.deepEqual(await deleteAccount(request()), { ok: true });
 });
+
+for (const existing of [true, false]) {
+  test(`invite email opens account with ${existing ? 'sign in' : 'a one-time credential'}`, async (t) => {
+    const email = 'member+test@example.test';
+    let message;
+    t.mock.method(globalThis, 'fetch', async (input, options) => {
+      const url = new URL(input);
+      switch (url.pathname) {
+        case '/auth/v1/user': return jsonResponse(200, admin);
+        case '/rest/v1/organization_members': return jsonResponse(200, url.searchParams.has('user_id') ? [membership] : []);
+        case '/rest/v1/organizations': return jsonResponse(200, [{ name: 'Shop' }]);
+        case '/rest/v1/organization_invitations': return jsonResponse(200, options.method === 'POST' ? [{ id: 'id' }] : []);
+        case '/auth/v1/admin/generate_link':
+          assert.deepEqual(JSON.parse(options.body), { type: 'invite', email });
+          return existing ? jsonResponse(422, { error_code: 'email_exists' })
+            : jsonResponse(200, { hashed_token: 'once', verification_type: 'invite' });
+        case '/v3/smtp/email':
+          message = JSON.parse(options.body);
+          return jsonResponse(201, {});
+        default: throw Error(url.pathname);
+      }
+    });
+    await inviteOrganizationMember(request(), { organizationId: '11111111-1111-4111-8111-111111111111', email, name: 'Test' });
+    const link = new URL(message.textContent.match(/receiptly:\/\/account\?\S+/)[0]);
+    assert.equal(link.searchParams.get('email'), email);
+    assert.equal(link.searchParams.get('invite'), existing ? null : 'once');
+    assert.ok(message.htmlContent.includes(link.href.replaceAll('&', '&amp;')));
+  });
+}

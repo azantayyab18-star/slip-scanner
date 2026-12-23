@@ -1,4 +1,4 @@
-import { Image } from 'expo-image';
+import { ReceiptPhotos } from '@/components/receipt/ReceiptPhotos';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
@@ -8,6 +8,7 @@ import { Button, IconButton } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Icon, type IconName } from '@/components/ui/Icon';
 import { AI_AVAILABLE, AI_BACKEND } from '@/config/app';
+import { applyVoucher } from '@/domain/parser/voucher';
 import { mergeAiResult } from '@/domain/aiMerge';
 import { isWeakExtraction, parseReceiptText } from '@/domain/parser/parseReceipt';
 import type { ReceiptDraft } from '@/domain/types';
@@ -28,7 +29,8 @@ const STEPS: { key: Step; label: string }[] = [
 ];
 
 export default function Process() {
-  const { uri } = useLocalSearchParams<{ uri: string }>();
+  const { uri, voucherUri: voucher } = useLocalSearchParams<{ uri: string; voucherUri?: string }>();
+  const voucherUri = typeof voucher === 'string' && /^(file|content):/.test(voucher) ? voucher : undefined;
   const { settings } = useApp();
   const { start: startScan } = useStartScan();
   const [step, setStep] = useState<Step>('ocr');
@@ -39,10 +41,10 @@ export default function Process() {
 
   const goReview = useCallback(
     (draft: ReceiptDraft) => {
-      const id = putDraft({ draft, imageUri: uri ?? null });
+      const id = putDraft({ draft, imageUri: uri ?? null, voucherImageUri: voucherUri });
       router.replace({ pathname: '/review', params: { draftId: id } });
     },
-    [uri],
+    [uri, voucherUri],
   );
 
   const run = useCallback(async () => {
@@ -58,8 +60,12 @@ export default function Process() {
         setFailure({ kind: 'no_text', message: 'No text could be read from this photo. Try again with better light and the receipt flat.' });
         return;
       }
+      const voucherRows = voucherUri
+        ? await recognizeReceipt(voucherUri).then(result => result.rows, () => [])
+        : null;
       setStep('parse');
       let draft = parseReceiptText(ocr.rows, { defaultCurrency: settings.currency, region: settings.region });
+      if (voucherRows) draft = applyVoucher(draft, voucherRows);
       if (aiActive && isWeakExtraction(draft)) {
         setStep('ai');
         try {
@@ -75,7 +81,7 @@ export default function Process() {
       if (e instanceof OcrUnavailableError) setFailure({ kind: 'unavailable', message: e.message });
       else setFailure({ kind: 'error', message: (e as Error)?.message || 'Text recognition failed.' });
     }
-  }, [uri, settings, aiActive, goReview]);
+  }, [uri, voucherUri, settings, aiActive, goReview]);
 
   useEffect(() => {
     if (started.current) return;
@@ -92,7 +98,7 @@ export default function Process() {
         <IconButton icon="chevron-back" label="Go back" onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} />
       </View>
       <View style={styles.imageWrap}>
-        {uri ? <Image source={{ uri }} style={StyleSheet.absoluteFill} contentFit="contain" accessibilityLabel="Scanned receipt" /> : null}
+        {uri ? <ReceiptPhotos uri={uri} voucherUri={voucherUri} /> : null}
         <View style={styles.imageShade} />
       </View>
 

@@ -1,4 +1,4 @@
-import { Image } from 'expo-image';
+import { ReceiptPhotos } from '@/components/receipt/ReceiptPhotos';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Alert, Modal, Pressable, StyleSheet, View } from 'react-native';
@@ -46,7 +46,7 @@ export default function ReceiptDetails() {
   const treatment = VAT_TREATMENT_LABEL[r.vatTreatment];
 
   const confirmDelete = () =>
-    Alert.alert('Delete this receipt?', 'The receipt and its photo will be permanently removed from this device.', [
+    Alert.alert('Delete this receipt?', 'The receipt and its photos will be permanently removed from this device.', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete',
@@ -56,6 +56,7 @@ export default function ReceiptDetails() {
           try {
             const res = await deleteReceipt(db, r.id);
             deleteReceiptImage(res?.imageUri);
+            deleteReceiptImage(res?.voucherImageUri);
             notifyDataChanged();
             router.back();
           } catch (e) {
@@ -118,7 +119,9 @@ export default function ReceiptDetails() {
       {hasImage ? (
         <Pressable accessibilityRole="imagebutton" accessibilityLabel="View receipt photo full screen" onPress={() => setViewer(true)}>
           <Card padded={false} style={{ overflow: 'hidden' }}>
-            <Image source={{ uri: r.imageUri! }} style={{ height: 200 }} contentFit="cover" />
+            <View style={{ height: 200 }}>
+              <ReceiptPhotos uri={r.imageUri!} voucherUri={r.voucherImageUri} />
+            </View>
             <View style={styles.imageHint}>
               <AppText variant="caption" tone="inverse">
                 Tap to view
@@ -137,6 +140,7 @@ export default function ReceiptDetails() {
             <Line label="Discount" value={`−${fmt(r.discount)}`} />
           </>
         ) : null}
+        {r.voucher ? <Line label="Paid by voucher" value={fmt(r.voucher)} /> : null}
         {r.vatLines.map((l, i) => (
           <View key={i}>
             <Divider />
@@ -172,7 +176,7 @@ export default function ReceiptDetails() {
           <View style={{ padding: spacing.lg }}>
             <IconButton icon="close" label="Close photo" tone="inverse" onPress={() => setViewer(false)} />
           </View>
-          {r.imageUri ? <Image source={{ uri: r.imageUri }} style={{ flex: 1 }} contentFit="contain" accessibilityLabel="Receipt photo" /> : null}
+          {r.imageUri ? <ReceiptPhotos uri={r.imageUri} voucherUri={r.voucherImageUri} label="Receipt photo" /> : null}
         </SafeAreaView>
       </Modal>
     </Screen>

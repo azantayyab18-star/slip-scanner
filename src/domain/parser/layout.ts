@@ -68,6 +68,42 @@ export function linesToRows(lines: OcrLine[]): string[] {
   }
   if (!placed.length) return unplaced;
 
+  const pair = separateVoucher(placed);
+  if (pair) {
+    const receipt = buildRows(pair.receipt);
+    // Preserve face value as evidence for a split payment without letting the
+    // second slip's total compete with the purchase total or its VAT lines.
+    const voucher = buildRows(pair.voucher).map(text => text.replace(/^\s*TOTAL\b\s*:?/i, 'Voucher face value '));
+    return [...receipt, ...voucher, ...unplaced];
+  }
+  return [...buildRows(placed), ...unplaced];
+}
+
+// Split only across clear vertical whitespace with independent document
+// headings. Ordinary item and price columns must stay on the same receipt.
+function separateVoucher(lines: Placed[]) {
+  if (!lines.some(l => /\bRe[- ]?turn\b/i.test(l.text))) return null;
+  const sorted = [...lines].sort((a, b) => a.left - b.left);
+  const minimumGap = median(lines.map(l => l.height));
+  let edge = sorted[0].right;
+  for (let i = 1; i < sorted.length; i++) {
+    if (sorted[i].left - edge >= minimumGap && i >= 3 && sorted.length - i >= 3) {
+      const left = sorted.slice(0, i);
+      const right = sorted.slice(i);
+      for (const [receipt, voucher] of [[left, right], [right, left]]) {
+        if (voucher.some(l => /\bRe[- ]?turn\b/i.test(l.text)) &&
+            voucher.some(l => /\b(?:PET|voucher|cans?)\b/i.test(l.text)) &&
+            voucher.some(l => /^total\b/i.test(l.text)) &&
+            receipt.some(l => /\b(?:VAT|paid by|EFT)\b/i.test(l.text)) &&
+            receipt.some(l => /\btotal\b/i.test(l.text))) return { receipt, voucher };
+      }
+    }
+    edge = Math.max(edge, sorted[i].right);
+  }
+  return null;
+}
+
+function buildRows(placed: Placed[]): string[] {
   // Only reasonably long lines give a reliable angle. Receipts curl, so the angle
   // is taken from the lines nearby instead of one value for the whole photo.
   const angled = placed.filter((p) => p.slope !== null && p.right - p.left > p.height * 2);
@@ -105,5 +141,5 @@ export function linesToRows(lines: OcrLine[]): string[] {
         .map((p) => p.text)
         .join('   '),
     );
-  return [...built, ...unplaced];
+  return built;
 }

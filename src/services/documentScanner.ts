@@ -11,8 +11,8 @@ export function isDocumentScannerAvailable(): boolean {
 
 export class ScannerUnavailableError extends Error {}
 
-/** Opens the scanner; resolves with the cropped receipt image, or null if the user cancelled. */
-export async function scanReceiptDocument(): Promise<string | null> {
+/** Opens the scanner; resolves with the cropped pages, or null if the user cancelled. */
+export async function scanReceiptDocument(): Promise<string[] | null> {
   if (!isDocumentScannerAvailable()) throw new ScannerUnavailableError('Document scanner not available in this build.');
   // Loaded lazily: the package looks its native module up on import.
   // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -22,7 +22,8 @@ export async function scanReceiptDocument(): Promise<string | null> {
     croppedImageQuality: 90,
     responseType: ResponseType.ImageFilePath,
   });
-  const path = res.status === 'cancel' ? null : res.scannedImages?.[0];
-  if (!path) return null;
-  return /^(file|content):\/\//.test(path) ? path : `file://${path}`;
+  if (res.status === 'cancel') return null;
+  const pages = res.scannedImages?.filter(Boolean);
+  if (!pages?.length) throw new ScannerUnavailableError('Scanner returned no images.');
+  return pages.map((path) => /^(file|content):\/\//.test(path) ? path : `file://${path}`);
 }

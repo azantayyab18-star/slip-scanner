@@ -8,11 +8,13 @@ interface ReceiptRow {
   currency: string;
   subtotal_minor: number | null;
   discount_minor: number | null;
+  voucher_minor: number | null;
   vat_minor: number | null;
   total_minor: number;
   vat_status: VatStatus;
   vat_treatment: VatTreatment;
   image_uri: string | null;
+  voucher_image_uri: string | null;
   raw_text: string;
   source: ExtractionSource;
   note: string | null;
@@ -80,11 +82,13 @@ function rowToSummary(r: ReceiptRow): ReceiptSummary {
     currency: r.currency,
     subtotal: r.subtotal_minor,
     discount: r.discount_minor,
+    voucher: r.voucher_minor,
     vat: r.vat_minor,
     total: r.total_minor,
     vatStatus: r.vat_status,
     vatTreatment: r.vat_treatment,
     imageUri: r.image_uri,
+    voucherImageUri: r.voucher_image_uri,
     source: r.source,
     note: r.note,
     createdAt: r.created_at,
@@ -116,11 +120,13 @@ function receiptParams(r: ReceiptInput): SqlParam[] {
     r.currency,
     r.subtotal,
     r.discount,
+    r.voucher ?? null,
     r.vat,
     r.total,
     r.vatStatus,
     r.vatTreatment,
     r.imageUri,
+    r.voucherImageUri ?? null,
     r.rawText,
     r.source,
     r.note,
@@ -138,10 +144,10 @@ export async function insertReceipt(
 ): Promise<string> {
   await db.withTransactionAsync(async () => {
     await db.runAsync(
-      `INSERT INTO receipts (merchant, purchase_date, currency, subtotal_minor, discount_minor, vat_minor, total_minor, vat_status,
-         vat_treatment, image_uri, raw_text, source, note, field_sources, date_candidates,
+      `INSERT INTO receipts (merchant, purchase_date, currency, subtotal_minor, discount_minor, voucher_minor, vat_minor, total_minor, vat_status,
+         vat_treatment, image_uri, voucher_image_uri, raw_text, source, note, field_sources, date_candidates,
          id, created_at, updated_at, organization_id, owner_user_id, cloud_sync_status)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         ...receiptParams(input),
         id,
@@ -167,8 +173,8 @@ export async function updateReceipt(
   await db.withTransactionAsync(async () => {
     const res = ownership
       ? await db.runAsync(
-          `UPDATE receipts SET merchant = ?, purchase_date = ?, currency = ?, subtotal_minor = ?, discount_minor = ?, vat_minor = ?,
-             total_minor = ?, vat_status = ?, vat_treatment = ?, image_uri = ?, raw_text = ?, source = ?, note = ?,
+          `UPDATE receipts SET merchant = ?, purchase_date = ?, currency = ?, subtotal_minor = ?, discount_minor = ?, voucher_minor = ?, vat_minor = ?,
+             total_minor = ?, vat_status = ?, vat_treatment = ?, image_uri = ?, voucher_image_uri = ?, raw_text = ?, source = ?, note = ?,
              field_sources = ?, date_candidates = ?,
              updated_at = ?, organization_id = ?, owner_user_id = ?, cloud_sync_status = ?
             WHERE id = ?`,
@@ -182,8 +188,8 @@ export async function updateReceipt(
           ],
         )
       : await db.runAsync(
-          `UPDATE receipts SET merchant = ?, purchase_date = ?, currency = ?, subtotal_minor = ?, discount_minor = ?, vat_minor = ?,
-             total_minor = ?, vat_status = ?, vat_treatment = ?, image_uri = ?, raw_text = ?, source = ?, note = ?,
+          `UPDATE receipts SET merchant = ?, purchase_date = ?, currency = ?, subtotal_minor = ?, discount_minor = ?, voucher_minor = ?, vat_minor = ?,
+             total_minor = ?, vat_status = ?, vat_treatment = ?, image_uri = ?, voucher_image_uri = ?, raw_text = ?, source = ?, note = ?,
              field_sources = ?, date_candidates = ?,
              updated_at = ?, cloud_sync_status = CASE WHEN owner_user_id IS NULL THEN cloud_sync_status ELSE 'pending' END
             WHERE id = ?`,
@@ -269,12 +275,13 @@ export async function listReceipts(db: Db, filter: ListFilter = {}): Promise<Rec
   return rows.map(rowToSummary);
 }
 
-export async function deleteReceipt(db: Db, id: string): Promise<{ imageUri: string | null } | null> {
+export async function deleteReceipt(db: Db, id: string): Promise<{ imageUri: string | null; voucherImageUri: string | null } | null> {
   const row = await db.getFirstAsync<{
     image_uri: string | null;
+    voucher_image_uri: string | null;
     owner_user_id: string | null;
     cloud_sync_status: 'local_only' | 'pending' | 'synced';
-  }>('SELECT image_uri, owner_user_id, cloud_sync_status FROM receipts WHERE id = ?', [id]);
+  }>('SELECT image_uri, voucher_image_uri, owner_user_id, cloud_sync_status FROM receipts WHERE id = ?', [id]);
   if (!row) return null;
   await db.withTransactionAsync(async () => {
     if (row.owner_user_id && row.cloud_sync_status !== 'local_only') {
@@ -287,7 +294,7 @@ export async function deleteReceipt(db: Db, id: string): Promise<{ imageUri: str
     await db.runAsync('DELETE FROM vat_lines WHERE receipt_id = ?', [id]);
     await db.runAsync('DELETE FROM receipts WHERE id = ?', [id]);
   });
-  return { imageUri: row.image_uri };
+  return { imageUri: row.image_uri, voucherImageUri: row.voucher_image_uri };
 }
 
 export async function assignLocalReceipts(

@@ -1,0 +1,5 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": { "modules": ["SlipCropModule"] },
+  "android": { "modules": ["expo.modules.slipcrop.SlipCropModule"] }
+}

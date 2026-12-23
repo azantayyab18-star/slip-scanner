@@ -17,7 +17,7 @@ export default function OrgJoin() {
         </View>
       </View>
       <Notice tone="info" title="Membership is by email invitation">
-        Ask your organisation admin to invite your email address. Open the invitation email, then sign in or create an account using that same address. Your membership will be activated automatically.
+        Ask your organisation admin to invite your email address. Open the invitation email, then set a password or sign in with your existing password. Your membership will be activated automatically.
       </Notice>
       <Button label="Go to sign in" size="lg" fullWidth onPress={() => router.replace('/account')} />
       <AppText variant="caption" tone="muted" align="center">
