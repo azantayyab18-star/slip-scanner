@@ -192,7 +192,9 @@ async function supabaseAdmin(path, options = {}) {
     }
   }
   if (!response.ok) {
-    console.error('Supabase failed:', options.method || 'GET', path.split('?')[0], response.status, text.slice(0, 300));
+    if (path === '/auth/v1/admin/generate_link' &&
+        ['email_exists', 'user_already_exists'].includes(data?.error_code)) return null;
+    console.error('Supabase failed:', options.method || 'GET', path.split('?')[0], response.status);
     const err = Object.assign(new Error('Supabase request failed'), { status: response.status });
     throw err;
   }
@@ -202,6 +204,18 @@ async function supabaseAdmin(path, options = {}) {
 async function sendInvitationEmail(email, organizationName, memberName) {
   const appUrl = new URL(INVITE_APP_URL);
   appUrl.searchParams.set('email', email);
+  // Generate the credential without asking Supabase to send a second email.
+  const invite = await supabaseAdmin('/auth/v1/admin/generate_link', {
+    method: 'POST',
+    body: JSON.stringify({ type: 'invite', email }),
+  });
+  if (invite !== null) {
+    if (!invite?.hashed_token || invite.verification_type !== 'invite') {
+      throw Object.assign(new Error('Invalid invitation response'), { status: 502 });
+    }
+    appUrl.searchParams.set('invite', invite.hashed_token);
+  }
+  const action = invite ? 'create a password' : 'sign in with your existing password';
   const org = escapeHtml(organizationName);
   const name = escapeHtml(memberName);
   const recipient = escapeHtml(email);
@@ -217,11 +231,11 @@ async function sendInvitationEmail(email, organizationName, memberName) {
         accept: 'application/json',
       },
       body: JSON.stringify({
-        sender: { name: 'Receiptly', email: fromEmail },
+        sender: { name: 'Slipora', email: fromEmail },
         to: [{ email }],
-        subject: `Invitation to join ${organizationName.replace(/[\r\n]/g, ' ')} on Receiptly`,
-        htmlContent: `<p>Hi <strong>${name}</strong>,</p><p>You have been invited to join <strong>${org}</strong> on Receiptly.</p><p><a href="${link}">Open Receiptly</a>, then sign in or create an account using ${recipient}.</p><p>Receipt details shared by team members are visible to the organisation's administrators. Receipt photos stay on each member's device.</p>`,
-        textContent: `Hi ${memberName}, you have been invited to join ${organizationName} on Receiptly. Open ${appUrl.toString()} and sign in or create an account using ${email}.`,
+        subject: `Invitation to join ${organizationName.replace(/[\r\n]/g, ' ')} on Slipora`,
+        htmlContent: `<p>Hi <strong>${name}</strong>,</p><p>You have been invited to join <strong>${org}</strong> on Slipora.</p><p><a href="${link}">Open Slipora</a>, then ${action} using ${recipient}.</p><p>Receipt details shared by team members are visible to the organisation's administrators. Receipt photos stay on each member's device.</p>`,
+        textContent: `Hi ${memberName}, you have been invited to join ${organizationName} on Slipora. Open ${appUrl.toString()} and ${action} using ${email}.`,
       }),
       signal: AbortSignal.timeout(10_000),
     });
@@ -453,7 +467,7 @@ const server = createServer(async (req, res) => {
   }
 });
 
-export { renameOrganizationMember, deleteAccount };
+export { renameOrganizationMember, deleteAccount, inviteOrganizationMember };
 
 const isMainModule = Boolean(process.argv[1]) && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (isMainModule) {

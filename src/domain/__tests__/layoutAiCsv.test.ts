@@ -70,3 +70,15 @@ describe('receiptsToCsv', () => {
     ]);
   });
 });
+
+test.each([true, false])('keeps adjacent Re-turn and purchase rows separate (voucher left %s)', voucherLeft => {
+  const column = (left: number, texts: string[]) => texts.map((text, index) => ({
+    text, frame: { left, top: 30 * index, width: 170, height: 18 },
+  }));
+  const rows = linesToRows([
+    ...column(voucherLeft ? 220 : 0, ['CENTRA', 'TOTAL €3.20', 'Paid by: EFT €2.30', 'NO CHANGE']),
+    ...column(voucherLeft ? 0 : 220, ['Re-turn', '1 x PET €0.15', '3 x PET €0.75', 'Total €0.90']),
+  ]);
+  expect(rows[2]).toBe('Paid by: EFT €2.30');
+  expect(parseReceiptText(rows, opts)).toMatchObject({ total: 320, voucher: 90, discount: null });
+});

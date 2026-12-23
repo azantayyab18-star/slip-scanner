@@ -17,6 +17,7 @@ test('cloud receipt payload excludes local photos and raw OCR text', () => {
     rawText: 'private OCR data',
     source: 'ocr',
     imageUri: 'file:///private/receipt.jpg',
+    voucherImageUri: 'file:///private/voucher.jpg',
     note: 'Business expense',
     createdAt: '2026-03-14T10:00:00.000Z',
     updatedAt: '2026-03-14T10:00:00.000Z',
@@ -25,6 +26,7 @@ test('cloud receipt payload excludes local photos and raw OCR text', () => {
   const payload = toCloudReceiptPayload(receipt);
 
   expect(payload).not.toHaveProperty('imageUri');
+  expect(payload).not.toHaveProperty('voucherImageUri');
   expect(payload).not.toHaveProperty('rawText');
   expect(payload).not.toHaveProperty('items');
   expect(payload).toMatchObject({

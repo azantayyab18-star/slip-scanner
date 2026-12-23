@@ -1,4 +1,4 @@
-import { Image } from 'expo-image';
+import { ReceiptPhotos } from '@/components/receipt/ReceiptPhotos';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Pressable, StyleSheet, View } from 'react-native';
@@ -17,7 +17,7 @@ import { formatRate, parseUserAmount, toInputString, vatFromGross } from '@/doma
 import { isValidIsoDate, todayIso } from '@/domain/parser/dates';
 import type { FieldConfidence, FieldSources, ReceiptDraft, ValueSource, VatLine, VatStatus, VatTreatment } from '@/domain/types';
 import { hasBlockingIssues, validateReceipt } from '@/domain/validate';
-import { persistReceiptImage } from '@/services/images';
+import { deleteReceiptImage, persistReceiptImage } from '@/services/images';
 import { useApp, useMoney } from '@/state/AppState';
 import { dropDraft, getDraft } from '@/state/drafts';
 import { useStartScan } from '@/state/useStartScan';
@@ -29,6 +29,7 @@ interface Form {
   currency: string;
   subtotal: string;
   discount: string;
+  voucher: string;
   vat: string;
   total: string;
   vatStatus: VatStatus;
@@ -53,13 +54,14 @@ function initialSources(d: Pick<ReceiptDraft, 'merchant' | 'date' | 'currency' |
   };
 }
 
-function toForm(d: Pick<ReceiptDraft, 'merchant' | 'date' | 'currency' | 'subtotal' | 'discount' | 'vat' | 'total' | 'vatStatus' | 'vatTreatment' | 'vatLines' | 'dateCandidates'>, note: string | null, sources: FieldSources): Form {
+function toForm(d: Pick<ReceiptDraft, 'merchant' | 'date' | 'currency' | 'subtotal' | 'discount' | 'voucher' | 'vat' | 'total' | 'vatStatus' | 'vatTreatment' | 'vatLines' | 'dateCandidates'>, note: string | null, sources: FieldSources): Form {
   return {
     merchant: d.merchant ?? '',
     date: d.date ?? '',
     currency: d.currency,
     subtotal: toInputString(d.subtotal),
     discount: toInputString(d.discount),
+    voucher: toInputString(d.voucher ?? null),
     vat: toInputString(d.vat),
     total: toInputString(d.total),
     vatStatus: d.vatStatus,
@@ -157,6 +159,7 @@ export default function Review() {
   const [form, setForm] = useState<Form | null>(
     pending ? toForm(pending.draft, null, pending.draft.sources ?? initialSources(pending.draft)) : null,
   );
+  const [voucherImageUri, setVoucherImageUri] = useState<string | null>(pending?.voucherImageUri ?? null);
   const [imageUri, setImageUri] = useState<string | null>(pending?.imageUri ?? null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -175,6 +178,7 @@ export default function Review() {
         if (!session || r.ownerUserId !== session.user.id) return setLoadError('This receipt belongs to a different account.');
         setOriginal({ rawText: r.rawText, source: r.source });
         setImageUri(r.imageUri);
+        setVoucherImageUri(r.voucherImageUri ?? null);
         setForm(toForm(r, r.note, r.sources ?? initialSources({ ...r, currencyDetected: true })));
       })
       .catch((e: Error) => setLoadError(e.message));
@@ -190,6 +194,7 @@ export default function Review() {
       dateCandidates: form.dateCandidates,
       subtotal: parseUserAmount(form.subtotal),
       discount: parseUserAmount(form.discount),
+      voucher: parseUserAmount(form.voucher),
       vat: parseUserAmount(form.vat),
       total: parseUserAmount(form.total),
       vatStatus: form.vatStatus,
@@ -203,6 +208,7 @@ export default function Review() {
     const bad = (s: string) => s.trim() !== '' && parseUserAmount(s) === null;
     return {
       subtotal: bad(form.subtotal) ? 'Enter an amount like 12.50' : null,
+      voucher: bad(form.voucher) ? 'Enter an amount like 0.90' : null,
       discount: bad(form.discount) ? 'Enter an amount like 1.50' : null,
       vat: bad(form.vat) ? 'Enter an amount like 2.30' : null,
       total: bad(form.total) ? 'Enter an amount like 15.00' : null,
@@ -236,6 +242,7 @@ export default function Review() {
       sources: f.sources,
       subtotal: parseUserAmount(f.subtotal),
       discount: parseUserAmount(f.discount),
+      voucher: parseUserAmount(f.voucher),
       vat: parseUserAmount(f.vat),
       total: parseUserAmount(f.total),
       vatStatus: f.vatStatus,
@@ -358,6 +365,7 @@ export default function Review() {
         rawText: original.rawText,
         source: isEdit ? original.source : pending?.draft.source ?? 'manual',
         imageUri,
+        voucherImageUri,
         note: form.note.trim() || null,
         sources: form.sources,
         dateCandidates: form.dateCandidates,
@@ -374,7 +382,15 @@ export default function Review() {
       } else {
         const id = newId();
         const stored = imageUri ? persistReceiptImage(imageUri, id) : null;
-        await insertReceipt(db, { ...input, imageUri: stored }, id, new Date().toISOString(), ownership);
+        const storedVoucher = voucherImageUri ? persistReceiptImage(voucherImageUri, id + '-voucher') : null;
+        try {
+          if (voucherImageUri && (!storedVoucher || !stored)) throw new Error('Could not store both photos. Check available storage and try again.');
+          await insertReceipt(db, { ...input, imageUri: stored, voucherImageUri: storedVoucher }, id, new Date().toISOString(), ownership);
+        } catch (error) {
+          deleteReceiptImage(stored);
+          deleteReceiptImage(storedVoucher);
+          throw error;
+        }
         dropDraft(draftId);
         notifyDataChanged();
         router.dismissTo('/');
@@ -404,7 +420,8 @@ export default function Review() {
   };
 
   const conf = pending?.draft.confidence;
-  const notes = pending?.draft.notes ?? [];
+  // Payment validation is live, so don't repeat a stale parser warning after edits.
+  const notes = (pending?.draft.notes ?? []).filter(note => !note.startsWith('The payments on this receipt'));
   const errors = issues.filter((i) => i.severity === 'error');
   const warnings = issues.filter((i) => i.severity === 'warning');
   const infos = issues.filter((i) => i.severity === 'info');
@@ -440,7 +457,9 @@ export default function Review() {
 
       {imageUri ? (
         <Card padded={false} style={{ overflow: 'hidden' }}>
-          <Image source={{ uri: imageUri }} style={{ height: 260, backgroundColor: colors.surfaceSunken }} contentFit="contain" accessibilityLabel="Scanned receipt" />
+          <View style={{ height: 260, backgroundColor: colors.surfaceSunken }}>
+            <ReceiptPhotos uri={imageUri} voucherUri={voucherImageUri} />
+          </View>
         </Card>
       ) : null}
 
@@ -517,9 +536,15 @@ export default function Review() {
             <Field label="Subtotal" value={form.subtotal} onChangeText={(t) => set('subtotal', t)} onBlur={recalc} prefix={symbol} placeholder="Optional" keyboardType="decimal-pad" error={fieldErrors.subtotal} hint={sourceLabel(form.sources.subtotal)} />
             <Field label="Discount" value={form.discount} onChangeText={(t) => set('discount', t)} onBlur={recalc} prefix={symbol} placeholder="None" keyboardType="decimal-pad" error={fieldErrors.discount} hint={form.discount.trim() ? sourceLabel(form.sources.discount) : undefined} />
           </View>
-          <View style={{ flexDirection: 'row' }}>
+          <View style={{ flexDirection: 'row', gap: spacing.md }}>
+            <Field label="Voucher" value={form.voucher} onChangeText={(t) => set('voucher', t)} prefix={symbol} placeholder="None" keyboardType="decimal-pad" error={fieldErrors.voucher} hint={form.voucher.trim() ? 'Included in total' : undefined} />
             <Field label="VAT" value={form.vat} onChangeText={onVatChange} onBlur={recalc} prefix={symbol} placeholder="Unknown" keyboardType="decimal-pad" error={fieldErrors.vat} hint={sourceLabel(form.sources.vat) ?? (conf ? CONFIDENCE_LABEL[conf.vat] : undefined)} />
           </View>
+          {parsed.voucher !== null && parsed.voucher > 0 && parsed.total !== null && parsed.voucher <= parsed.total ? (
+            <AppText variant="caption" tone="muted">
+              {money(parsed.voucher, form.currency)} voucher + {money(parsed.total - parsed.voucher, form.currency)} other payment
+            </AppText>
+          ) : null}
         </View>
       </Card>
 

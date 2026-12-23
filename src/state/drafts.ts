@@ -7,6 +7,7 @@ import type { ReceiptDraft } from '@/domain/types';
 interface PendingDraft {
   draft: ReceiptDraft;
   imageUri: string | null;
+  voucherImageUri?: string | null;
 }
 
 const drafts = new Map<string, PendingDraft>();

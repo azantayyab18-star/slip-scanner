@@ -1,6 +1,7 @@
 import { KNOWN_VAT_RATES_BP, type SupportedRegion } from '../config/app';
 import { completeVatLine, dedupeVatLines, deriveDraftValues } from './derive';
 import { parseAmount, parseRateBp, type Minor } from './money';
+import { readPaymentTotals } from './parser/parseReceipt';
 import { findAmounts } from './parser/tokens';
 import { isValidIsoDate } from './parser/dates';
 import type { ReceiptDraft, VatLine } from './types';
@@ -76,6 +77,7 @@ export function mergeAiResult(
       rejected.push(field);
       return;
     }
+    if (field === 'discount' && d.voucher && Math.abs(v) === d.voucher) return;
     d[field] = v;
     // The amount was found in the OCR text, so it is printed evidence, not a guess.
     d.sources = { ...d.sources, [field]: 'printed' };
@@ -85,6 +87,7 @@ export function mergeAiResult(
   takeAmount('total', ai.total);
   if (accepted.includes('total')) d.confidence = { ...d.confidence, total: 'medium' };
   takeAmount('subtotal', ai.subtotal);
+  if (!d.voucher && accepted.includes('total')) d.voucher = readPaymentTotals(d.rawText, d.total).voucher;
   takeAmount('discount', ai.discount);
   if (d.discount !== null) d.discount = Math.abs(d.discount); // printed as "-1.50" on many receipts
   if (d.vat === null) {

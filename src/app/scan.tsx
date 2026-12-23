@@ -1,229 +1,184 @@
-import { CameraView, useCameraPermissions, type FlashMode } from 'expo-camera';
 import { Image } from 'expo-image';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useRef, useState } from 'react';
-import { ActivityIndicator, Linking, Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppText } from '@/components/ui/AppText';
 import { Button, IconButton } from '@/components/ui/Button';
-import { EmptyState } from '@/components/ui/Feedback';
+import { scanReceiptDocument } from '@/services/documentScanner';
+import { useStartScan } from '@/state/useStartScan';
 import { useImportPhoto } from '@/state/useImportPhoto';
 import { colors, radius, spacing } from '@/theme/tokens';
 
-const FLASH_CYCLE: FlashMode[] = ['off', 'auto', 'on'];
-const FLASH_ICON = { off: 'flash-off', auto: 'flash-outline', on: 'flash' } as const;
+const close = () => (router.canGoBack() ? router.back() : router.replace('/'));
+const localPhoto = (uri: unknown): uri is string => typeof uri === 'string' && /^(file|content):/.test(uri);
+
+function readPages(value: string) {
+  try {
+    const pages: unknown = JSON.parse(value);
+    return Array.isArray(pages) && pages.length && pages.every(localPhoto) ? pages : null;
+  } catch {
+    return null;
+  }
+}
 
 export default function Scan() {
-  const [permission, requestPermission] = useCameraPermissions();
-  const camera = useRef<CameraView>(null);
-  const capturingRef = useRef(false);
-  const usingPhotoRef = useRef(false);
-  const [ready, setReady] = useState(false);
-  const [flash, setFlash] = useState<FlashMode>('off');
-  const [capturing, setCapturing] = useState(false);
-  const [photo, setPhoto] = useState<string | null>(null);
-  const [usingPhoto, setUsingPhoto] = useState(false);
-  const [cameraError, setCameraError] = useState<string | null>(null);
-  const { pick } = useImportPhoto();
-
-  const close = () => (router.canGoBack() ? router.back() : router.replace('/'));
-
-  if (!permission) {
-    return (
-      <View style={[styles.dark, styles.center]}>
-        <ActivityIndicator color={colors.inkInverse} />
-      </View>
-    );
+  const { pages, imported, fullPhoto } = useLocalSearchParams();
+  const { start, busy } = useStartScan();
+  const { pick, busy: picking } = useImportPhoto(true);
+  const capture = () => start({ replace: true, fullPhoto: true });
+  if (localPhoto(fullPhoto)) {
+    return <Preview key={fullPhoto} photos={[fullPhoto]} busy={busy} onRetake={capture} />;
   }
-
-  if (!permission.granted) {
-    const blocked = !permission.canAskAgain;
-    return (
-      <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }}>
-        <View style={{ padding: spacing.lg }}>
-          <IconButton icon="close" label="Close scanner" onPress={close} />
-        </View>
-        <View style={{ flex: 1, justifyContent: 'center', padding: spacing.xl }}>
-          <EmptyState
-            icon="camera-outline"
-            title={blocked ? 'Camera access is turned off' : 'Allow camera access'}
-            message={
-              blocked
-                ? 'To scan receipts, enable camera access for this app in your system settings. You can still import a photo instead.'
-                : 'The camera is used only to photograph receipts. Photos stay on your device.'
-            }
-            action={
-              <View style={{ gap: spacing.sm }}>
-                <Button
-                  label={blocked ? 'Open settings' : 'Allow camera'}
-                  icon={blocked ? 'settings-outline' : 'camera'}
-                  size="lg"
-                  fullWidth
-                  onPress={() => (blocked ? Linking.openSettings() : requestPermission())}
-                />
-                <Button label="Import a photo instead" variant="secondary" icon="images-outline" fullWidth onPress={pick} />
-              </View>
-            }
-          />
-        </View>
-      </SafeAreaView>
-    );
+  if (localPhoto(imported)) {
+    return <Preview key={imported} photos={[imported]} importing busy={picking} onRetake={pick} />;
   }
-
-  const capture = async () => {
-    // Ref guard closes the window between two taps before React re-renders.
-    if (!camera.current || !ready || capturingRef.current) return;
-    capturingRef.current = true;
-    setCapturing(true);
-    try {
-      const pic = await camera.current.takePictureAsync({ quality: 0.9, shutterSound: false });
-      if (pic?.uri) setPhoto(pic.uri);
-    } catch (e) {
-      setCameraError((e as Error).message || 'Could not take the photo. Please try again.');
-    } finally {
-      capturingRef.current = false;
-      setCapturing(false);
-    }
-  };
-
-  if (photo) {
-    return (
-      <View style={styles.dark}>
-        <SafeAreaView style={{ flex: 1 }} edges={['top', 'bottom']}>
-          <View style={styles.topBar}>
-            <IconButton icon="close" label="Discard and close" tone="inverse" onPress={close} />
-            <AppText variant="heading" tone="inverse">
-              Check the photo
-            </AppText>
-            <View style={{ width: 48 }} />
-          </View>
-          <View style={styles.previewWrap}>
-            <Image source={{ uri: photo }} style={styles.preview} contentFit="contain" accessibilityLabel="Captured receipt photo" />
-          </View>
-          <AppText variant="label" tone="inverse" align="center" style={{ opacity: 0.8, marginBottom: spacing.md }}>
-            Is the whole receipt sharp and readable, including the totals?
-          </AppText>
-          <View style={styles.reviewBar}>
-            <Button label="Retake" icon="refresh" variant="secondary" size="lg" style={{ flex: 1 }} onPress={() => {
-              setPhoto(null);
-              setUsingPhoto(false);
-              usingPhotoRef.current = false;
-              // The camera remounts; wait for onCameraReady again before allowing a capture.
-              setReady(false);
-            }} />
-            <Button
-              label="Use photo"
-              icon="checkmark"
-              size="lg"
-              style={{ flex: 1 }}
-              loading={usingPhoto}
-              onPress={() => {
-                if (!photo || usingPhotoRef.current) return;
-                usingPhotoRef.current = true;
-                setUsingPhoto(true);
-                router.replace({ pathname: '/process', params: { uri: photo } });
-              }}
-            />
-          </View>
-        </SafeAreaView>
-      </View>
-    );
+  const photos = typeof pages === 'string' ? readPages(pages) : null;
+  if (photos) {
+    return <Preview key={photos[0]} photos={photos} busy={busy} onRetake={() => start({ replace: true })} />;
   }
-
   return (
-    <View style={styles.dark}>
-      <CameraView
-        ref={camera}
-        style={StyleSheet.absoluteFill}
-        facing="back"
-        flash={flash}
-        mode="picture"
-        onCameraReady={() => setReady(true)}
-        onMountError={(e) => setCameraError(e.message || 'The camera could not start.')}
-      />
-      <SafeAreaView style={{ flex: 1 }} edges={['top', 'bottom']}>
-        <View style={styles.topBar}>
-          <IconButton icon="close" label="Close scanner" tone="inverse" onPress={close} />
-          <AppText variant="heading" tone="inverse">
-            Scan receipt
-          </AppText>
-          <IconButton
-            icon={FLASH_ICON[flash as keyof typeof FLASH_ICON] ?? 'flash-off'}
-            label={`Flash: ${flash}. Tap to change`}
-            tone="inverse"
-            onPress={() => setFlash((f) => FLASH_CYCLE[(FLASH_CYCLE.indexOf(f) + 1) % FLASH_CYCLE.length])}
-          />
-        </View>
+    <SafeAreaView style={[styles.dark, styles.center]}>
+      <AppText tone="inverse" align="center" style={{ margin: spacing.lg }}>
+        The document scanner couldn’t open. Try again or choose an already cropped receipt.
+      </AppText>
+      <Button label="Retry scan" loading={busy} onPress={() => start({ replace: true })} />
+      <Button label="Take full photo" loading={busy} onPress={capture} />
+      <Button label="Choose cropped photo" variant="secondary" loading={picking} onPress={pick} />
+      <IconButton icon="close" label="Close scanner" tone="inverse" onPress={close} />
+    </SafeAreaView>
+  );
+}
 
-        <View style={styles.frameArea} pointerEvents="none">
-          <View style={styles.frame}>
-            {(['tl', 'tr', 'bl', 'br'] as const).map((c) => (
-              <View key={c} style={[styles.corner, styles[c]]} />
-            ))}
-          </View>
-          <View style={styles.hintPill}>
-            <AppText variant="label" tone="inverse">
-              {cameraError ?? 'Fit the whole receipt inside the frame'}
-            </AppText>
-          </View>
-        </View>
+function documentPages(photos: string[]) {
+  return { photos, index: 0, status: 'loading' as 'loading' | 'ready' | 'failed' };
+}
+type DocumentPages = ReturnType<typeof documentPages>;
 
-        <View style={styles.controls}>
-          <IconButton icon="images-outline" label="Import from photos" tone="inverse" size={52} onPress={pick} />
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Take photo"
-            accessibilityState={{ disabled: !ready || capturing, busy: capturing }}
-            disabled={!ready || capturing}
-            onPress={capture}
-            style={({ pressed }) => [styles.shutter, (pressed || capturing) && { transform: [{ scale: 0.94 }] }, !ready && { opacity: 0.5 }]}
-          >
-            {capturing ? <ActivityIndicator color={colors.ink} /> : <View style={styles.shutterInner} />}
-          </Pressable>
-          <View style={{ width: 52 }} />
+function DocumentPhoto({ name, doc, change }: {
+  name: 'Receipt' | 'Voucher';
+  doc: DocumentPages;
+  change: (next: DocumentPages) => void;
+}) {
+  const uri = doc.photos[doc.index];
+  const move = (delta: number) => change({
+    ...doc, status: 'loading', index: (doc.index + delta + doc.photos.length) % doc.photos.length,
+  });
+  return (
+    <View style={styles.previewWrap}>
+      <AppText variant="label" tone="inverse" align="center">{name}</AppText>
+      <Image key={uri} source={{ uri }} style={{ flex: 1 }} contentFit="contain"
+        accessibilityLabel={name === 'Receipt' ? 'Captured receipt photo' : 'Captured voucher photo'}
+        onDisplay={() => change({ ...doc, status: 'ready' })}
+        onError={() => change({ ...doc, status: 'failed' })} />
+      {doc.status === 'failed' && <AppText tone="inverse" align="center">Couldn’t load photo</AppText>}
+      {doc.photos.length > 1 && (
+        <View style={styles.pager}>
+          <IconButton icon="chevron-back" label={name === 'Receipt' ? 'Previous page' : 'Previous voucher page'} tone="inverse" onPress={() => move(-1)} />
+          <AppText tone="inverse">{doc.index + 1}/{doc.photos.length}</AppText>
+          <IconButton icon="chevron-forward" label={name === 'Receipt' ? 'Next page' : 'Next voucher page'} tone="inverse" onPress={() => move(1)} />
         </View>
-      </SafeAreaView>
+      )}
     </View>
   );
 }
 
-const C = 32;
+function Preview({ photos, onRetake, busy, importing }: {
+  photos: string[];
+  onRetake: () => void;
+  busy: boolean;
+  importing?: boolean;
+}) {
+  const [receipt, setReceipt] = useState(() => documentPages(photos));
+  const [ask, setAsk] = useState(!importing);
+  const [voucher, setVoucher] = useState<DocumentPages | null>(null);
+  const [scanning, setScanning] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const opening = useRef(false);
+  const submitted = useRef(false);
+  const disabled = busy || scanning;
+  const ready = receipt.status === 'ready' && (!voucher || voucher.status === 'ready');
+
+  const rescan = async (target: 'receipt' | 'voucher') => {
+    if (opening.current || busy) return;
+    opening.current = true;
+    setScanning(true);
+    setError(null);
+    try {
+      const pages = await scanReceiptDocument();
+      if (!pages?.length) return;
+      if (target === 'receipt') setReceipt(documentPages(pages));
+      else setVoucher(documentPages(pages));
+      setAsk(false);
+    } catch {
+      setError(target === 'voucher' ? 'Voucher scan failed. Your receipt is still here.' : 'Could not retake the receipt. Both photos are still here.');
+    } finally {
+      opening.current = false;
+      setScanning(false);
+    }
+  };
+
+  const usePhoto = () => {
+    if (submitted.current || disabled || !ready || ask) return;
+    submitted.current = true;
+    const uri = receipt.photos[receipt.index];
+    const voucherUri = voucher?.photos[voucher.index];
+    router.replace({ pathname: '/process', params: voucherUri ? { uri, voucherUri } : { uri } });
+  };
+
+  return (
+    <SafeAreaView style={styles.dark}>
+      <View style={styles.topBar}>
+        <IconButton icon="close" label="Discard and close" tone="inverse" onPress={close} />
+        <AppText variant="heading" tone="inverse">{voucher ? 'Check both photos' : 'Check the photo'}</AppText>
+        <View style={{ width: 48 }} />
+      </View>
+      <View style={styles.photos}>
+        <DocumentPhoto name="Receipt" doc={receipt} change={setReceipt} />
+        {voucher && <DocumentPhoto name="Voucher" doc={voucher} change={setVoucher} />}
+      </View>
+      {error && <AppText tone="inverse" align="center">{error}</AppText>}
+      {ask ? (
+        <>
+          <AppText variant="heading" tone="inverse" align="center" style={styles.hint}>Do you have a voucher?</AppText>
+          <View style={styles.reviewBar}>
+            <Button label="No" variant="secondary" size="lg" style={{ flex: 1 }} disabled={disabled}
+              onPress={() => { setAsk(false); setError(null); }} />
+            <Button label="Yes, scan voucher" size="lg" loading={scanning} disabled={busy} onPress={() => rescan('voucher')} />
+          </View>
+        </>
+      ) : (
+        <>
+          <AppText variant="label" tone="inverse" align="center" style={styles.hint}>
+            {voucher ? 'Check that both totals are readable.' : 'Check that the total and payment lines are visible.'}
+          </AppText>
+          {!importing && (
+            <View style={styles.reviewBar}>
+              <Button label={voucher ? 'Retake voucher' : 'Add voucher'} variant="secondary" style={{ flex: 1 }}
+                loading={scanning} disabled={busy} onPress={() => rescan('voucher')} />
+              {voucher && <IconButton icon="trash-outline" label="Remove voucher" tone="inverse" disabled={disabled}
+                onPress={() => { setVoucher(null); setError(null); }} />}
+            </View>
+          )}
+          <View style={styles.reviewBar}>
+            <Button label={importing ? 'Choose again' : 'Retake'} icon="refresh" variant="secondary" size="lg"
+              style={{ flex: 1 }} loading={busy} disabled={scanning} onPress={voucher ? () => rescan('receipt') : onRetake} />
+            <Button label={voucher ? 'Use both' : 'Use photo'} icon="checkmark" size="lg" style={{ flex: 1 }}
+              disabled={disabled || !ready} onPress={usePhoto} />
+          </View>
+        </>
+      )}
+    </SafeAreaView>
+  );
+}
+
 const styles = StyleSheet.create({
   dark: { flex: 1, backgroundColor: colors.camera },
-  center: { alignItems: 'center', justifyContent: 'center' },
+  center: { alignItems: 'center', justifyContent: 'center', gap: spacing.md },
   topBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: spacing.lg, paddingTop: spacing.sm },
-  frameArea: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.xxxl, gap: spacing.lg },
-  frame: { width: '100%', aspectRatio: 0.62, maxHeight: '88%' },
-  corner: { position: 'absolute', width: C, height: C, borderColor: '#FFFFFF' },
-  tl: { top: 0, left: 0, borderTopWidth: 3, borderLeftWidth: 3, borderTopLeftRadius: radius.md },
-  tr: { top: 0, right: 0, borderTopWidth: 3, borderRightWidth: 3, borderTopRightRadius: radius.md },
-  bl: { bottom: 0, left: 0, borderBottomWidth: 3, borderLeftWidth: 3, borderBottomLeftRadius: radius.md },
-  br: { bottom: 0, right: 0, borderBottomWidth: 3, borderRightWidth: 3, borderBottomRightRadius: radius.md },
-  hintPill: {
-    backgroundColor: 'rgba(5,8,13,0.6)',
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.sm,
-    borderRadius: radius.pill,
-    borderWidth: StyleSheet.hairlineWidth * 2,
-    borderColor: 'rgba(255,255,255,0.2)',
-  },
-  controls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around', paddingVertical: spacing.xl },
-  shutter: {
-    width: 76,
-    height: 76,
-    borderRadius: 38,
-    borderWidth: 4,
-    borderColor: '#FFFFFF',
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#000000',
-    shadowOpacity: 0.3,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 8,
-  },
-  shutterInner: { width: 60, height: 60, borderRadius: 30, backgroundColor: '#FFFFFF' },
-  previewWrap: { flex: 1, margin: spacing.lg, borderRadius: radius.lg, overflow: 'hidden', backgroundColor: '#11161F' },
-  preview: { flex: 1 },
+  photos: { flex: 1, flexDirection: 'row', gap: spacing.sm, marginHorizontal: spacing.md, marginTop: spacing.md },
+  previewWrap: { flex: 1, paddingVertical: spacing.sm, borderRadius: radius.lg, overflow: 'hidden', backgroundColor: '#11161F' },
+  pager: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  hint: { margin: spacing.md },
   reviewBar: { flexDirection: 'row', gap: spacing.sm, paddingHorizontal: spacing.lg, paddingBottom: spacing.md },
 });

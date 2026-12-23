@@ -1,50 +1,46 @@
 import { router } from 'expo-router';
-import { useCallback, useState } from 'react';
-import { Platform } from 'react-native';
+import { useCallback, useRef, useState } from 'react';
 import { AI_AVAILABLE, AI_BACKEND } from '@/config/app';
 import { pingAi } from '@/services/ai';
 import { isDocumentScannerAvailable, scanReceiptDocument } from '@/services/documentScanner';
+import { takeFullPhoto } from '@/services/fullPhoto';
 import { useApp } from '@/state/AppState';
 
-/**
- * Starts a receipt scan.
- *
- * iOS always uses the in-app Expo Camera screen: the VisionKit document scanner
- * used by react-native-document-scanner-plugin ignores `maxNumDocuments`, so it
- * keeps accepting pages and only resolves after the user taps Save. That skips
- * the single-capture preview/confirm flow. The Expo Camera screen captures one
- * photo, previews it, then hands it to the OCR pipeline.
- *
- * Android keeps the native document scanner (ML Kit, one-page limit) and opens
- * the cropped slip for text extraction. It falls back to the in-app camera if
- * the scanner is not available or fails to start (e.g. Play services missing).
- */
+// Both native scanners return cropped pages. VisionKit can return multiple
+// pages after Save, so let the user choose one in the preview.
 export function useStartScan() {
+  const opening = useRef(false);
   const [busy, setBusy] = useState(false);
   const { settings } = useApp();
   const start = useCallback(
-    async (opts: { replace?: boolean } = {}) => {
-      if (busy) return;
+    async (opts: { replace?: boolean; fullPhoto?: boolean } = {}) => {
+      if (opening.current) return;
+      opening.current = true;
       // Free-tier hosts sleep when idle; wake the AI backend while the user is scanning.
       if (settings.aiEnabled && AI_AVAILABLE) void pingAi(AI_BACKEND);
       const go = opts.replace ? router.replace : router.push;
-      // iOS: always use the single-capture Expo Camera flow. Android: keep the
-      // native ML Kit scanner, which enforces the one-page limit.
-      if (Platform.OS === 'ios' || !isDocumentScannerAvailable()) {
-        go('/scan');
-        return;
-      }
       setBusy(true);
       try {
-        const uri = await scanReceiptDocument();
-        if (uri) go({ pathname: '/process', params: { uri } });
+        if (opts.fullPhoto) {
+          const fullPhoto = await takeFullPhoto();
+          if (!fullPhoto) return;
+          go({ pathname: '/scan', params: { fullPhoto } });
+          return;
+        }
+        if (!isDocumentScannerAvailable()) {
+          go('/scan');
+          return;
+        }
+        const pages = await scanReceiptDocument();
+        if (pages) go({ pathname: '/scan', params: { pages: JSON.stringify(pages) } });
       } catch {
         go('/scan');
       } finally {
+        opening.current = false;
         setBusy(false);
       }
     },
-    [busy, settings.aiEnabled],
+    [settings.aiEnabled],
   );
   return { start, busy };
 }

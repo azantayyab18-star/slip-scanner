@@ -53,6 +53,14 @@ describe('receipt repository', () => {
     expect(r.vatLines[0]).toEqual({ code: 'A', rateBp: 2300, net: 812, vat: 187, gross: 999, source: 'printed' });
   });
 
+  test('preserves the local voucher photo through edits and returns both paths for deletion', async () => {
+    const input = sample({ voucher: 90, voucherImageUri: 'file:///receipts/a-voucher.jpg' });
+    const id = await insertReceipt(db, input);
+    await updateReceipt(db, id, { ...input, voucher: 85 });
+    expect(await getReceipt(db, id)).toMatchObject({ voucher: 85, voucherImageUri: input.voucherImageUri });
+    expect(await deleteReceipt(db, id)).toEqual({ imageUri: input.imageUri, voucherImageUri: input.voucherImageUri });
+  });
+
   test('persists field provenance and date candidates additively', async () => {
     const sources = {
       merchant: 'printed', date: 'printed', currency: 'printed',
@@ -110,7 +118,7 @@ describe('receipt repository', () => {
 
   test('delete removes the receipt and its children', async () => {
     const id = await insertReceipt(db, sample());
-    expect(await deleteReceipt(db, id)).toEqual({ imageUri: 'file:///receipts/a.jpg' });
+    expect(await deleteReceipt(db, id)).toEqual({ imageUri: 'file:///receipts/a.jpg', voucherImageUri: null });
     expect(await getReceipt(db, id)).toBeNull();
     const orphans = await db.getFirstAsync<{ n: number }>('SELECT COUNT(*) AS n FROM receipt_items', []);
     expect(orphans?.n).toBe(0);

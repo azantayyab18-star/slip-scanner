@@ -63,6 +63,8 @@ export interface ReceiptDraft {
   subtotal: Minor | null;
   /** Total discount/savings shown on the receipt (positive). Null when none is shown. */
   discount: Minor | null;
+  /** Voucher tender included in total, stored separately from savings. */
+  voucher?: Minor | null;
   vat: Minor | null;
   total: Minor | null;
   vatStatus: VatStatus;
@@ -86,6 +88,7 @@ export interface Receipt extends Omit<ReceiptDraft, 'confidence' | 'notes' | 'cu
   dateCandidates?: string[];
   id: string;
   imageUri: string | null;
+  voucherImageUri?: string | null;
   note: string | null;
   createdAt: string;
   updatedAt: string;

@@ -104,3 +104,28 @@ export function requireSupabase(): SupabaseClient<Database> {
   }
   return supabase;
 }
+
+// Keep the temporary session out of AppState until the password is saved.
+// A rejected password can then be retried without redeeming the link twice.
+export function createInviteRedemption(email: string, token: string) {
+  if (!supabaseUrl || !supabaseKey) throw new Error('Accounts are not configured.');
+  const { auth } = createClient(supabaseUrl, supabaseKey, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'invite' },
+  });
+  let verified = false;
+  return async (password: string) => {
+    if (!verified) {
+      const { data, error } = await auth.verifyOtp({ type: 'invite', token_hash: token });
+      if (error || !data.session || data.user?.email?.toLowerCase() !== email) {
+        throw new Error('This invitation is invalid or expired. Ask your admin for a new invitation.');
+      }
+      verified = true;
+    }
+    const { error } = await auth.updateUser({ password });
+    if (error) throw error;
+    const { data } = await auth.getSession();
+    if (!data.session) throw new Error('Password saved. Sign in with your new password.');
+    const result = await requireSupabase().auth.setSession(data.session);
+    if (result.error) throw new Error('Password saved. Sign in with your new password.');
+  };
+}

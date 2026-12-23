@@ -13,6 +13,7 @@ export interface ValidatableReceipt {
   rawText?: string;
   subtotal: Minor | null;
   discount: Minor | null;
+  voucher?: Minor | null;
   vat: Minor | null;
   total: Minor | null;
   vatStatus: VatStatus;
@@ -54,6 +55,9 @@ export function validateReceipt(
     });
   }
 
+  if (r.voucher != null && (r.voucher < 0 || (r.total !== null && r.voucher > r.total))) {
+    issues.push({ code: 'voucher_range', severity: 'error', message: 'Voucher must be between zero and the purchase total.' });
+  }
   if (r.discount !== null && r.discount < 0) {
     issues.push({ code: 'discount_negative', severity: 'error', message: 'Enter the discount as a positive amount.' });
   }
@@ -117,9 +121,10 @@ export function validateReceipt(
   // Tendered payments are printed after the total: payments - change should equal the total.
   // Only check when payment lines were actually found.
   if (r.total !== null && r.rawText) {
-    const payments = readPaymentTotals(r.rawText);
+    const payments = readPaymentTotals(r.rawText, r.total);
     if (payments.paid > 0) {
-      const netPaid = payments.paid - (payments.change ?? 0);
+      const voucher = r.voucher === undefined ? payments.voucher : r.voucher;
+      const netPaid = payments.paid - (payments.voucher ?? 0) + (voucher ?? 0) - (payments.change ?? 0);
       if (Math.abs(netPaid - r.total) > 1) {
         issues.push({
           code: 'payment_mismatch',

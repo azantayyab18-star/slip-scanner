@@ -9,7 +9,7 @@ export interface Db {
 
 export type SqlParam = string | number | null;
 
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 8;
 
 /** Forward-only, additive migrations keyed by PRAGMA user_version. Never drops data. */
 const MIGRATIONS: Record<number, string> = {
@@ -95,6 +95,8 @@ const MIGRATIONS: Record<number, string> = {
     ALTER TABLE receipts ADD COLUMN date_candidates TEXT;
     ALTER TABLE vat_lines ADD COLUMN rate_source TEXT;
   `,
+  7: `ALTER TABLE receipts ADD COLUMN voucher_minor INTEGER;`,
+  8: `ALTER TABLE receipts ADD COLUMN voucher_image_uri TEXT;`,
 };
 
 /** Forward-only, additive migrations keyed by PRAGMA user_version. Never drops data. */

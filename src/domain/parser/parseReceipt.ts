@@ -206,33 +206,54 @@ function lastAmount(row: Row): Minor | null {
 
 interface PaymentTotals {
   paid: Minor;
+  voucher: Minor | null;
   change: Minor | null;
 }
 
-/**
- * Tendered payments and change, used only to cross-check the printed total.
- * Voucher lines under "Paid by" count as payments, not discounts.
- */
-export function readPaymentTotals(input: string | string[]): PaymentTotals {
-  return detectPaymentTotals(toRows(input));
+const voucherTender = /\b(?:R\s*R\s*D[I1]SC[O0]UNT|PAID\s*BY\s*:?\s*(?:GIFT\s+)?VOUCHER|VOUCHER\s+(?:PAYMENT|REDEEMED))\b/;
+
+export function readPaymentTotals(input: string | string[], total?: Minor | null): PaymentTotals {
+  return detectPaymentTotals(toRows(input), total);
 }
 
-function detectPaymentTotals(rows: Row[]): PaymentTotals {
+function detectPaymentTotals(rows: Row[], total?: Minor | null): PaymentTotals {
   let paid = 0;
+  let voucher = 0;
+  const hasReturnSlip = rows.some(r => /\bRE[- ]?TURN\b/.test(r.up)) &&
+    rows.some(r => /\bPET\b|\bVOUCHER\b/.test(r.up));
   let change: Minor | null = null;
-  for (const r of rows) {
+  for (const row of rows) {
+    // Side-by-side slips can put a PET refund on the same visual row as EFT
+    // or NO CHANGE. Only read the amount on the payment side of that label.
+    const r = /\b\d+\s*[X×]\s*PET\b/.test(row.up)
+      ? makeRow(row.text.replace(/\b\d+\s*[x×]\s*PET\b\s*[€£$]?\s*\d+[.,]\d{2}/i, ''))
+      : row;
+    if (/\bNO\s+CHANGE\b/.test(r.up)) continue;
     const v = lastAmount(r);
     if (v === null) continue;
     if (RE.change.test(r.up)) {
       if (change === null) change = v;
       continue;
     }
-    if (!RE.payment.test(r.up) || RE.vatWord.test(r.up)) continue;
-    // "Visa total", "Card number" and similar labels are not tender amounts.
+    if (voucherTender.test(r.up) || (hasReturnSlip && /\bPAID BY\b.*\bDISCOUNT\b/.test(r.up))) {
+      voucher += Math.abs(v);
+      continue;
+    }
+    if ((!RE.payment.test(r.up) && !/\bEFT\b/.test(r.up)) || RE.vatWord.test(r.up)) continue;
     if (RE.nonItem.test(r.up.replace(RE.payment, ''))) continue;
     if (v > 0) paid += v;
   }
-  return { paid, change };
+
+  // When OCR splits the tender label and price, require voucher evidence
+  // and a printed amount matching the exact gap. Never infer from a gap alone.
+  if (!voucher && total && paid > 0) {
+    const gap = total - paid + (change ?? 0);
+    const marked = hasReturnSlip || rows.some(r => voucherTender.test(r.up) || /^((GIFT )?VOUCHER)\b/.test(r.up));
+    if (gap > 0 && marked && rows.some(r =>
+      /\b(?:VOUCHER|TOTAL|DISCOUNT|PAID BY)\b/.test(r.up) && r.amounts.some(a => a.value === gap)
+    )) voucher = gap;
+  }
+  return { paid: paid + voucher, voucher: voucher || null, change };
 }
 
 // ---------------------------------------------------------------- merchant
@@ -611,7 +632,7 @@ function detectDiscount(rows: Row[]): { value: Minor | null; lines: number } {
       printed = Math.abs(v);
       continue;
     }
-    if (RE.payment.test(r.up) || RE.vatWord.test(r.up) || RE.change.test(r.up)) continue;
+    if (voucherTender.test(r.up) || RE.payment.test(r.up) || RE.vatWord.test(r.up) || RE.change.test(r.up)) continue;
     if (/\bTOTAL\b/.test(r.up) && !RE.discountStrong.test(r.up)) continue;
     if (isDiscountRow(r)) {
       sumLines += Math.abs(v);
@@ -736,20 +757,14 @@ export function parseReceiptText(input: string | string[], options: ParseOptions
   const vatTableGross =
     vat.lines.length && vat.lines.every((l) => l.gross !== null) ? sum(vat.lines.map((l) => l.gross)) : null;
 
-  // A voucher used as payment (e.g. Re-turn "RR DISCOUNT") can leave only the card amount
-  // looking like the total. Correct it only when the VAT table's gross total is higher and
-  // the difference is printed next to voucher/payment wording.
-  if (totals.total !== null && vatTableGross !== null) {
-    const gap = vatTableGross - totals.total;
-    const voucher =
-      gap > 0 &&
-      rows.some((r) => /\bRR\s+DISCOUNT\b|\bRE-?TURN\b|\bVOUCHER\b|\bPAID\s+BY\b/.test(r.up)) &&
-      rows.some((r) => r.amounts.some((a) => Math.abs(a.value) === gap));
-    if (voucher) {
+  const payments = detectPaymentTotals(rows, vatTableGross ?? totals.total);
+  const netPaid = payments.paid - (payments.change ?? 0);
+  if (payments.voucher) {
+    if (vatTableGross !== null && totals.total !== null && vatTableGross - totals.total === payments.voucher
+        && (netPaid === vatTableGross || netPaid === payments.voucher)) {
       totals.total = vatTableGross;
-      if (discount.value === gap) discount.value = null;
-      notes.push('Part of this purchase was paid with a voucher. The total includes it.');
     }
+    if (totals.total === netPaid) totals.totalScore += 1;
   }
   if (totals.total !== null && vatTableGross !== null && near(vatTableGross, totals.total, 1)) {
     totals.totalScore += 1;
@@ -764,9 +779,7 @@ export function parseReceiptText(input: string | string[], options: ParseOptions
 
   // Payments and change are a separate cross-check. A mismatch is flagged for review; the
   // printed total is never replaced with a guessed figure.
-  const payments = detectPaymentTotals(rows);
   if (totals.total !== null && payments.paid > 0) {
-    const netPaid = payments.paid - (payments.change ?? 0);
     if (!near(netPaid, totals.total, 1)) {
       notes.push('The payments on this receipt do not add up to the total. Please check the total.');
       totals.totalScore = Math.min(totals.totalScore, 1);
@@ -882,6 +895,7 @@ export function parseReceiptText(input: string | string[], options: ParseOptions
     sources,
     subtotal: totals.subtotal,
     discount: discount.value,
+    voucher: payments.voucher,
     vat: vatAmount,
     total: totals.total,
     vatStatus,

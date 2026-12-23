@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
@@ -8,23 +9,32 @@ import { Notice } from '@/components/ui/Feedback';
 import { Screen, Header } from '@/components/ui/Screen';
 import { authRedirectUrl, useApp } from '@/state/AppState';
 import { formatResendFailure, resolveSignUpOutcome } from '@/services/signUpOutcome';
-import { requireSupabase, supabaseConfigured } from '@/services/supabase';
+import { createInviteRedemption, requireSupabase, supabaseConfigured } from '@/services/supabase';
 import { spacing } from '@/theme/tokens';
 
 type AccountMode = 'sign-in' | 'sign-up';
 type AccountType = 'individual' | 'organization_admin';
 
 export default function Account() {
+  const params = useLocalSearchParams();
+  const email = typeof params.email === 'string' ? params.email.trim().toLowerCase() : '';
+  const invite = typeof params.invite === 'string' && email ? params.invite : '';
+  return <AccountForm key={JSON.stringify([email, invite])} initialEmail={email} invite={invite} />;
+}
+
+function AccountForm({ initialEmail, invite }: { initialEmail: string; invite: string }) {
+  const redeem = useRef<ReturnType<typeof createInviteRedemption> | null>(null);
   const { authError, session } = useApp();
   const [mode, setMode] = useState<AccountMode>('sign-in');
   const [accountType, setAccountType] = useState<AccountType>('organization_admin');
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(initialEmail);
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
   const requestPasswordReset = async () => {
+    if (busy) return;
     setError(null);
     setMessage(null);
     const normalizedEmail = email.trim().toLowerCase();
@@ -49,6 +59,7 @@ export default function Account() {
   };
 
   const submit = async () => {
+    if (busy) return;
     setError(null);
     setMessage(null);
     const normalizedEmail = email.trim().toLowerCase();
@@ -64,7 +75,10 @@ export default function Account() {
     setBusy(true);
     try {
       const client = requireSupabase();
-      if (mode === 'sign-in') {
+      if (invite) {
+        redeem.current ??= createInviteRedemption(normalizedEmail, invite);
+        await redeem.current(password);
+      } else if (mode === 'sign-in') {
         const { error: signInError } = await client.auth.signInWithPassword({ email: normalizedEmail, password });
         if (signInError) throw signInError;
       } else {
@@ -106,7 +120,7 @@ export default function Account() {
 
   return (
     <Screen keyboard>
-      <Header title="Welcome to Slipora" subtitle="Sign in or create your account" />
+      <Header title="Welcome to Slipora" subtitle={invite ? 'Create a password to join your organisation' : 'Sign in or create your account'} />
       {!supabaseConfigured ? (
         <Notice tone="warning" title="Account service is not configured">
           Add EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY to the app environment, then rebuild the app.
@@ -117,10 +131,10 @@ export default function Account() {
         <Notice tone="info" title="Signing you in">Your account is being loaded.</Notice>
       ) : (
         <>
-          <View style={styles.modeRow}>
+          {!invite && <View style={styles.modeRow}>
             <Chip label="Sign in" selected={mode === 'sign-in'} onPress={() => setMode('sign-in')} />
             <Chip label="Create account" selected={mode === 'sign-up'} onPress={() => setMode('sign-up')} />
-          </View>
+          </View>}
           <Card>
             <View style={styles.form}>
               {mode === 'sign-up' ? (
@@ -135,6 +149,7 @@ export default function Account() {
               ) : null}
               <Field
                 label="Email"
+                editable={!invite}
                 value={email}
                 onChangeText={setEmail}
                 keyboardType="email-address"
@@ -144,13 +159,13 @@ export default function Account() {
                 returnKeyType="next"
               />
               <Field
-                label="Password"
+                label={invite ? 'Create password' : 'Password'}
                 value={password}
                 onChangeText={setPassword}
                 secureTextEntry
                 autoCapitalize="none"
-                autoComplete={mode === 'sign-up' ? 'new-password' : 'current-password'}
-                textContentType={mode === 'sign-up' ? 'newPassword' : 'password'}
+                autoComplete={invite || mode === 'sign-up' ? 'new-password' : 'current-password'}
+                textContentType={invite || mode === 'sign-up' ? 'newPassword' : 'password'}
                 onSubmitEditing={() => void submit()}
               />
             </View>
@@ -158,14 +173,17 @@ export default function Account() {
           {error ? <Notice tone="danger" title="Could not continue">{error}</Notice> : null}
           {message ? <Notice tone="success" title="Check your email">{message}</Notice> : null}
           <Button
-            label={mode === 'sign-in' ? 'Sign in' : 'Create account'}
+            label={invite ? 'Set password and join' : mode === 'sign-in' ? 'Sign in' : 'Create account'}
             size="lg"
             fullWidth
             loading={busy}
             disabled={!supabaseConfigured}
             onPress={() => void submit()}
           />
-          {mode === 'sign-in' ? (
+          {invite ? (
+            <Button label="Return to sign in" variant="ghost" disabled={busy}
+              onPress={() => router.replace({ pathname: '/account', params: { email: initialEmail } })} />
+          ) : mode === 'sign-in' ? (
             <Button
               label="Forgot password?"
               variant="ghost"

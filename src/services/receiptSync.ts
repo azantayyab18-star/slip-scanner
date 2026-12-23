@@ -95,6 +95,7 @@ export async function syncPendingReceiptChanges(db: Db, session: Session): Promi
     const input: ReceiptInput = {
       ...remote.payload,
       imageUri: existing?.imageUri ?? null,
+      voucherImageUri: existing?.voucherImageUri ?? null,
       rawText: existing?.rawText ?? '',
     };
     const ownership = {
