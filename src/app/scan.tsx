@@ -3,6 +3,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { CropEditor } from '@/components/receipt/CropEditor';
 import { AppText } from '@/components/ui/AppText';
 import { Button, IconButton } from '@/components/ui/Button';
 import { scanReceiptDocument } from '@/services/documentScanner';
@@ -28,10 +29,10 @@ export default function Scan() {
   const { pick, busy: picking } = useImportPhoto(true);
   const capture = () => start({ replace: true, fullPhoto: true });
   if (localPhoto(fullPhoto)) {
-    return <Preview key={fullPhoto} photos={[fullPhoto]} busy={busy} onRetake={capture} />;
+    return <Preview key={fullPhoto} photos={[fullPhoto]} cropRequired busy={busy} onRetake={capture} />;
   }
   if (localPhoto(imported)) {
-    return <Preview key={imported} photos={[imported]} importing busy={picking} onRetake={pick} />;
+    return <Preview key={imported} photos={[imported]} cropRequired importing busy={picking} onRetake={pick} />;
   }
   const photos = typeof pages === 'string' ? readPages(pages) : null;
   if (photos) {
@@ -50,8 +51,8 @@ export default function Scan() {
   );
 }
 
-function documentPages(photos: string[]) {
-  return { photos, index: 0, status: 'loading' as 'loading' | 'ready' | 'failed' };
+function documentPages(photos: string[], cropRequired = false) {
+  return { photos, index: 0, cropRequired, status: 'loading' as 'loading' | 'ready' | 'failed' };
 }
 type DocumentPages = ReturnType<typeof documentPages>;
 
@@ -83,21 +84,23 @@ function DocumentPhoto({ name, doc, change }: {
   );
 }
 
-function Preview({ photos, onRetake, busy, importing }: {
+function Preview({ photos, onRetake, busy, importing, cropRequired = false }: {
   photos: string[];
   onRetake: () => void;
   busy: boolean;
   importing?: boolean;
+  cropRequired?: boolean;
 }) {
-  const [receipt, setReceipt] = useState(() => documentPages(photos));
+  const [receipt, setReceipt] = useState(() => documentPages(photos, cropRequired));
   const [ask, setAsk] = useState(!importing);
   const [voucher, setVoucher] = useState<DocumentPages | null>(null);
   const [scanning, setScanning] = useState(false);
+  const [cropping, setCropping] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const opening = useRef(false);
   const submitted = useRef(false);
   const disabled = busy || scanning;
-  const ready = receipt.status === 'ready' && (!voucher || voucher.status === 'ready');
+  const ready = !receipt.cropRequired && receipt.status === 'ready' && (!voucher || voucher.status === 'ready');
 
   const rescan = async (target: 'receipt' | 'voucher') => {
     if (opening.current || busy) return;
@@ -126,6 +129,24 @@ function Preview({ photos, onRetake, busy, importing }: {
     router.replace({ pathname: '/process', params: voucherUri ? { uri, voucherUri } : { uri } });
   };
 
+  // Raw camera/gallery photos may contain more than one receipt. Require
+  // an explicit crop before OCR; native scan pages can be corrected too.
+  // Keep the voucher state separate and return to the same preview.
+  if (cropping) {
+    const original = receipt.photos[receipt.index];
+    return <CropEditor key={original} uri={original}
+      onCancel={() => setCropping(false)}
+      onConfirm={(uri) => {
+        setReceipt((current) => ({
+          ...current,
+          photos: current.photos.map((photo, i) => i === current.index ? uri : photo),
+          status: 'loading',
+          cropRequired: false,
+        }));
+        setCropping(false);
+      }} />;
+  }
+
   return (
     <SafeAreaView style={styles.dark}>
       <View style={styles.topBar}>
@@ -150,8 +171,10 @@ function Preview({ photos, onRetake, busy, importing }: {
       ) : (
         <>
           <AppText variant="label" tone="inverse" align="center" style={styles.hint}>
-            {voucher ? 'Check that both totals are readable.' : 'Check that the total and payment lines are visible.'}
+            {receipt.cropRequired ? 'Crop to one receipt before continuing.' : voucher ? 'Check one receipt and one voucher; keep both totals readable.' : 'Check only one receipt is visible, including the total and payment lines.'}
           </AppText>
+          <Button label="Crop receipt" variant="secondary" disabled={disabled || receipt.status !== 'ready'}
+            onPress={() => { setReceipt((current) => ({ ...current, cropRequired: true })); setCropping(true); }} style={styles.cropButton} />
           {!importing && (
             <View style={styles.reviewBar}>
               <Button label={voucher ? 'Retake voucher' : 'Add voucher'} variant="secondary" style={{ flex: 1 }}
@@ -180,5 +203,6 @@ const styles = StyleSheet.create({
   previewWrap: { flex: 1, paddingVertical: spacing.sm, borderRadius: radius.lg, overflow: 'hidden', backgroundColor: '#11161F' },
   pager: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   hint: { margin: spacing.md },
+  cropButton: { marginHorizontal: spacing.lg, marginBottom: spacing.sm },
   reviewBar: { flexDirection: 'row', gap: spacing.sm, paddingHorizontal: spacing.lg, paddingBottom: spacing.md },
 });
